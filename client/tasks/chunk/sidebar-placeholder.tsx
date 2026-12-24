@@ -1,4 +1,4 @@
-import { pluginRoot } from "../../components/focus-ring";
+import { pluginRoot } from "../../components/text-selection";
 import React from "react";
 import { Platform, View } from "react-native";
 import type { PluginSidebarItemProps } from "@getpaseo/plugin/client";
@@ -7,7 +7,6 @@ import { useTasksSettings } from "../board/enabled";
 import { encodeBoardParams, lastBoardParams } from "../board/params";
 import { BOARD_STRINGS } from "../board/strings";
 import { useTasksLanguage } from "../i18n";
-import { loadMark } from "../../debug/load-marks";
 import { requestChunk } from "./source";
 
 /** The board's screen id; mirrors `TASKS_SCREEN_ID` in `contribute.tsx`. */
@@ -29,7 +28,6 @@ export function TasksSidebarPlaceholder(props: PluginSidebarItemProps) {
   const settings = useTasksSettings(props.host.id);
   const language = useTasksLanguage();
   if (settings && !settings.enabled) return null;
-  loadMark("sidebar.placeholder");
   const intent = Platform.OS === "web"
     ? { onPointerEnter: requestChunk, onFocus: requestChunk }
     : { onTouchStart: requestChunk };

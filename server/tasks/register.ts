@@ -14,7 +14,6 @@ import { createParentOriginWatch, type ParentOriginWatch } from "./parent-origin
 import { tasksArchiveSubagentRpc, tasksCapabilitiesRpc, tasksChunkRpc, tasksLabelsRpc, tasksParentOriginsRpc, tasksProjectIconsRpc, tasksReadRpc, tasksReadSubagentRpc, tasksReadsRpc, tasksRenameRpc, tasksStopRpc, tasksStoppedRpc, tasksSessionTokensRpc, tasksSessionTokensWatch, tasksSubagentArchivesRpc, tasksSubagentMarksRpc, tasksSubagentTimelineRpc, tasksSubagentsRpc, tasksSyncRpc, tasksUnarchiveRpc, tasksUnarchiveSubagentRpc, tasksUnreadClearRpc, tasksUnreadRpc, tasksUnreadSubagentRpc, tasksUnreadsRpc } from "../../shared/tasks-rpc";
 
 import { TASKS_CHUNK } from "../tasks-chunk";
-import { registerTitleGeneration } from "./title-generation";
 import { tasksAvailabilityRpc } from "../../shared/task-availability";
 import { createTaskAvailability, taskDirectoryIssue, taskIssueError, taskUpdateIssue, taskUpdateState } from "./availability";
 import { conversationSearchRpc } from "../../shared/conversation-search";
@@ -485,20 +484,10 @@ export function registerTasksServer(
       if (!paseo) return run(undefined);
       return withWorkspaceApi(paseo, (api) => stillEnabledNow() && run(api));
     }).catch((error: unknown) => {
-      console.error(`[better-paseo] tasks watch failed: ${error instanceof Error ? error.message : String(error)}`);
+      console.error(`[only-the-board] tasks watch failed: ${error instanceof Error ? error.message : String(error)}`);
     });
   };
-  const titleSettings = registerTitleGeneration(server, (agentId, title) => renameAgent(host, agentId, title), host.available, async (agentId) => {
-    const daemon = await host.connect();
-    if (!daemon) throw new Error("Could not reach the Paseo daemon.");
-    try {
-      if (!daemon.deleteAgent) throw new Error("This Paseo cannot delete agents.");
-      await daemon.deleteAgent(agentId);
-    } finally {
-      await daemon.close();
-    }
-  });
-  const availability = createTaskAvailability(titleSettings, host.available, async () => (await resolveCli()) !== null, host.connect);
+  const availability = createTaskAvailability(host.available, async () => (await resolveCli()) !== null, host.connect);
   server.handle(tasksAvailabilityRpc, async (input, { paseo }) => availability(await workspaceApi(paseo), input.agentIds, input.roundId));
   server.handle(conversationSearchRpc, async (input, { paseo }) => searchConversationPage(await workspaceApi(paseo), host, input));
   // A new turn means a new prompt: the agent is no longer "stopped manually", nor read.
@@ -523,7 +512,7 @@ export function registerTasksServer(
     subagents.dropParent(agent.id);
     // Its survivors are detached after this hook, and read again for a while: not awaited.
     whenTasksEnabled(context?.paseo, (api) => parentOrigins.archived(api, agent.id, archivedAt).catch((error: unknown) => {
-      console.error(`[better-paseo] parent origins after archiving ${agent.id}: ${error instanceof Error ? error.message : String(error)}`);
+      console.error(`[only-the-board] parent origins after archiving ${agent.id}: ${error instanceof Error ? error.message : String(error)}`);
     }));
     await Promise.all([stops.clear(agent.id), reads.clear(agent.id), unreads.clear(agent.id)]);
   });
@@ -546,7 +535,7 @@ export function registerTasksServer(
       });
       return await Promise.race([read, timeout]);
     } catch (error) {
-      console.error("[better-paseo] tasks.sync", field, error);
+      console.error("[only-the-board] tasks.sync", field, error);
       return null;
     } finally {
       clearTimeout(timer);
@@ -584,7 +573,7 @@ export function registerTasksServer(
       signal.addEventListener("abort", release, { once: true });
     };
     if (!paseo) return start(undefined);
-    void withWorkspaceApi(paseo, start).catch((error) => console.error("[better-paseo] token watch failed", error));
+    void withWorkspaceApi(paseo, start).catch((error) => console.error("[only-the-board] token watch failed", error));
   });
   server.handle(tasksSubagentsRpc, async ({ since }, context) => {
     if (disposed || !(await isTasksEnabled()) || !stillEnabledNow()) return { version: "disabled", subagents: since === "disabled" ? null : [] };

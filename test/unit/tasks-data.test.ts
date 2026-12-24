@@ -10516,10 +10516,10 @@ describe("Tasks data store, archived lane", () => {
     }
   });
 
-  it("hides title helpers even after their background workspace is archived", async () => {
+  it.each(["title-generation", "timeline-translation"])("hides old Better Paseo %s helpers in archived workspaces", async (purpose) => {
     const fake = createFakePaseo({
       agents: [
-        activeAgent("helper", { status: "closed", workspaceId: "ws-helper", archivedAt: recentIso(2_000), updatedAt: recentIso(2_000), labels: { "better-paseo.purpose": "title-generation" } }),
+        activeAgent("helper", { status: "closed", workspaceId: "ws-helper", archivedAt: recentIso(2_000), updatedAt: recentIso(2_000), labels: { "better-paseo.purpose": purpose } }),
         activeAgent("ordinary", { status: "closed", workspaceId: "ws-helper", archivedAt: recentIso(2_000), updatedAt: recentIso(2_000) }),
       ],
       workspaces: [workspace()],
@@ -10529,24 +10529,6 @@ describe("Tasks data store, archived lane", () => {
     try {
       expect(ids(mounted.current.lanes.archived)).toEqual(["ordinary"]);
       expect(mounted.current.byId.has("helper")).toBe(false);
-    } finally {
-      mounted.unmount();
-    }
-  });
-
-  it("hides timeline translation helpers even after their background workspace is archived", async () => {
-    const fake = createFakePaseo({
-      agents: [
-        activeAgent("tl-helper", { status: "closed", workspaceId: "ws-tl", archivedAt: recentIso(2_000), updatedAt: recentIso(2_000), labels: { "better-paseo.purpose": "timeline-translation" } }),
-        activeAgent("ordinary", { status: "closed", workspaceId: "ws-tl", archivedAt: recentIso(2_000), updatedAt: recentIso(2_000) }),
-      ],
-      workspaces: [workspace()],
-      archivedWorkspaceIds: ["ws-tl"],
-    });
-    const mounted = await mountArchived(fake, true);
-    try {
-      expect(ids(mounted.current.lanes.archived)).toEqual(["ordinary"]);
-      expect(mounted.current.byId.has("tl-helper")).toBe(false);
     } finally {
       mounted.unmount();
     }
@@ -11714,7 +11696,7 @@ describe("Tasks data store, archived lane", () => {
 
       // Simulate connecting to an older server that lacks tasks.sync: falls back cleanly.
       setTasksSyncLoader(async () => {
-        throw new Error("Request failed: Plugin better-paseo does not contribute RPC tasks.sync");
+        throw new Error("Request failed: Plugin better-better-paseo-only-the-board does not contribute RPC tasks.sync");
       });
       await act(async () => {
         await vi.advanceTimersByTimeAsync(15_100);

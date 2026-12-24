@@ -197,7 +197,7 @@ export interface Connection {
 }
 
 /** `reconnect`: come back after the daemon restarts, as Paseo's clients do. */
-export async function connect(host: string, clientId = "better-paseo-integration", options: { reconnect?: boolean } = {}): Promise<Connection> {
+export async function connect(host: string, clientId = "only-the-board-integration", options: { reconnect?: boolean } = {}): Promise<Connection> {
   const client = createHostClient(host, { clientId, reconnect: options.reconnect ? { enabled: true, baseDelayMs: 200, maxDelayMs: 1_000 } : { enabled: false } });
   await client.connect();
   const api = createPaseoApi(client);

@@ -13,7 +13,7 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 beforeEach(() => {
   vi.resetModules();
   // The shared test helper hands every test its own storage; these choose the host's.
-  delete holder.__betterPaseoDeviceTasksStorageForTests;
+  delete holder.__onlyTheBoardDeviceTasksStorageForTests;
   holder.__rnMockOS = "web";
   const data = new Map<string, string>();
   holder.localStorage = { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => data.set(key, value) };
@@ -78,7 +78,7 @@ describe("device Tasks preferences by host version", () => {
     await act(async () => { renderer = TestRenderer.create(React.createElement(Probe)); });
     expect(deviceTasksStore().snapshot().ready).toBe(true);
     await deviceTasksStore().update({ hideSubtasks: true });
-    expect(JSON.parse((holder.localStorage as Storage).getItem("paseo/better-chat/tasks/device-board/v1")!).hideSubtasks).toBe(true);
+    expect(JSON.parse((holder.localStorage as Storage).getItem("paseo/only-the-board/tasks/device-board/v1")!).hideSubtasks).toBe(true);
     expect(installedDeviceSettings()).toBeNull();
     expect(useSettings).not.toHaveBeenCalled();
     act(() => renderer.unmount());
@@ -86,7 +86,7 @@ describe("device Tasks preferences by host version", () => {
 
   it("reads and saves through the settings hook on Paseo 0.16, leaving the old records to an older plugin", async () => {
     const host = mockDeviceHook();
-    (holder.localStorage as Storage).setItem("paseo/better-chat/tasks/sidebar/v1", JSON.stringify({ open: false, width: 380 }));
+    (holder.localStorage as Storage).setItem("paseo/only-the-board/tasks/sidebar/v1", JSON.stringify({ open: false, width: 380 }));
     const { deviceTasksStore, useDeviceTasksPreferences } = await import("../../client/tasks/device-preferences");
     const { readSidebarPreference, writeSidebarPreference, resetSidebarPreference } = await import("../../client/tasks/board/sidebar-model");
     let ready = false;
@@ -106,11 +106,11 @@ describe("device Tasks preferences by host version", () => {
     expect(host.record.values).toMatchObject({ board: { titleLines: "3" } });
     expect(host.saved.length).toBeGreaterThanOrEqual(2);
     // The web copy follows, for the shortcut at startup, in a key no older plugin uses.
-    const copy = JSON.parse((holder.localStorage as Storage).getItem("paseo/better-chat/tasks/device-settings-copy/v1")!);
+    const copy = JSON.parse((holder.localStorage as Storage).getItem("paseo/only-the-board/tasks/device-settings-copy/v1")!);
     expect(copy.titleLines).toBe("3");
     // The old records were only read: another host's older plugin may still be writing them.
-    expect((holder.localStorage as Storage).getItem("paseo/better-chat/tasks/device-board/v1")).toBeNull();
-    expect(JSON.parse((holder.localStorage as Storage).getItem("paseo/better-chat/tasks/sidebar/v1")!)).toEqual({ open: false, width: 380 });
+    expect((holder.localStorage as Storage).getItem("paseo/only-the-board/tasks/device-board/v1")).toBeNull();
+    expect(JSON.parse((holder.localStorage as Storage).getItem("paseo/only-the-board/tasks/sidebar/v1")!)).toEqual({ open: false, width: 380 });
     act(() => renderer.unmount());
   });
 
@@ -138,8 +138,8 @@ describe("device Tasks preferences by host version", () => {
     const other = { store: { snapshot: vi.fn(), subscribe: vi.fn(), load: vi.fn(), update: vi.fn(), restore: vi.fn(), current: vi.fn(), receive: vi.fn() }, deviceSettings: true };
     const otherAdapter = { report: vi.fn(), leave: vi.fn(), storage: {}, sidebar: { stored: vi.fn(), persist: vi.fn() } };
     // What an older plugin version left: its own keys, its own code.
-    holder.__betterPaseoDeviceTasks_r1 = other;
-    holder.__betterPaseoDeviceSettings_r1 = otherAdapter;
+    holder.__onlyTheBoardDeviceTasks_r1 = other;
+    holder.__onlyTheBoardDeviceSettings_r1 = otherAdapter;
     const { deviceTasksStore, useDeviceTasksPreferences } = await import("../../client/tasks/device-preferences");
     expect(deviceTasksStore()).not.toBe(other.store);
     function Probe() { useDeviceTasksPreferences(DEFAULT_TASKS_SETTINGS); return null; }
@@ -152,8 +152,8 @@ describe("device Tasks preferences by host version", () => {
     expect(otherAdapter.report).not.toHaveBeenCalled();
     expect(other.store.load).not.toHaveBeenCalled();
     act(() => renderer.unmount());
-    delete holder.__betterPaseoDeviceTasks_r1;
-    delete holder.__betterPaseoDeviceSettings_r1;
+    delete holder.__onlyTheBoardDeviceTasks_r1;
+    delete holder.__onlyTheBoardDeviceSettings_r1;
   });
 
   it("shows one host's sidebar change to another host's board", async () => {

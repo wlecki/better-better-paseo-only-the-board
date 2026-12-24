@@ -1,6 +1,9 @@
-import type { UserQuestion } from "../tools/user-questions";
-
-export interface TaskQuestion extends UserQuestion {
+export interface TaskQuestion {
+  id?: string;
+  question: string;
+  header?: string;
+  multiSelect: boolean;
+  options: { label: string; description?: string; preview?: string }[];
   allowOther?: boolean;
   allowEmpty?: boolean;
   isSecret?: boolean;

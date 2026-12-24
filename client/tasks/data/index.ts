@@ -2,9 +2,7 @@ import type { agentListReads } from "../../../shared/performance-log";
 import { performanceLog } from "../../debug/metrics";
 import { subagentReadKey } from "../../../shared/subagent-read";
 import { mcpLabel } from "../../tools/mcp-identity";
-import { TITLE_HELPER_LABEL, TITLE_HELPER_PURPOSE } from "../../../shared/title-generation";
 import { canAutoReadTimeline } from "../../../shared/auto-read-timeline";
-import { TRANSLATION_HELPER_LABEL, TRANSLATION_HELPER_PURPOSE } from "../../../shared/timeline-translation";
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type {
   PaseoAgent,
@@ -2094,7 +2092,9 @@ function createStore(api: PaseoApi): TaskStore {
 
   function hiddenFromLanes(card: TaskCard): boolean {
     const labels = entries.get(card.id)?.agent.labels;
-    if (labels?.[TITLE_HELPER_LABEL] === TITLE_HELPER_PURPOSE || labels?.[TRANSLATION_HELPER_LABEL] === TRANSLATION_HELPER_PURPOSE) return true;
+    // Older Better Paseo installs can leave helper agents in archived workspaces.
+    const purpose = labels?.["better-paseo.purpose"];
+    if (purpose === "title-generation" || purpose === "timeline-translation") return true;
     if (!isBackground(card)) return false;
     // A dispatch's requester label does not establish a Paseo parent link.
     return parentByChild.has(card.id) || labels?.["paseo-bots.session-role"] !== "dispatched-worker";
@@ -3712,7 +3712,7 @@ function createStore(api: PaseoApi): TaskStore {
           if (run !== generation || sync !== tasksSyncLoader) return;
           // Only an absent method identifies a legacy server. Retry other failures next poll.
           if (!/does not contribute RPC tasks\.sync\b|unknown RPC (?:method: )?tasks\.sync\b/i.test(String(error))) {
-            console.error("[better-paseo] tasks.sync", error);
+            console.error("[only-the-board] tasks.sync", error);
             return;
           }
           unsupportedSync = sync;

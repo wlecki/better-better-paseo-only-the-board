@@ -2,7 +2,6 @@ import React, { memo, useCallback, useLayoutEffect, useRef } from "react";
 import { Animated, PixelRatio, Platform, View, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { probeAnimationLoop } from "../../debug/perf";
 import { steppedEasing } from "../../ui/tokens/motion";
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { withAlpha } from "../../components/theme-tokens";
@@ -74,7 +73,6 @@ let spin: Animated.Value | null = null;
 let rotation: Animated.AnimatedInterpolation<string> | null = null;
 let loop: Animated.CompositeAnimation | null = null;
 let holders = 0;
-let releaseProbe: (() => void) | null = null;
 
 function sharedRotation(): Animated.AnimatedInterpolation<string> {
   if (!spin || !rotation) {
@@ -100,7 +98,6 @@ export function holdStatusRing(): () => void {
       }),
     );
     loop.start();
-    releaseProbe = probeAnimationLoop("StatusRing");
   }
   let held = true;
   return () => {
@@ -110,8 +107,6 @@ export function holdStatusRing(): () => void {
     if (holders === 0) {
       loop?.stop();
       loop = null;
-      releaseProbe?.();
-      releaseProbe = null;
     }
   };
 }
@@ -137,10 +132,8 @@ function useWebSpin(active: boolean) {
       iterations: Number.POSITIVE_INFINITY,
     });
     animation.startTime = 0;
-    const release = probeAnimationLoop("StatusRing");
     return () => {
       animation.cancel();
-      release();
     };
   }, [active]);
   return setNode;

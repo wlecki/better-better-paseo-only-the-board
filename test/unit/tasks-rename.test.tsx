@@ -5,10 +5,10 @@ import { Dimensions, StyleSheet } from "react-native";
 
 const rpc = vi.hoisted(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  return { rename: vi.fn(), generate: vi.fn(), paseo: { agents: { ref: vi.fn() } } };
+  return { rename: vi.fn() };
 });
 vi.mock("react-native", async () => import("./helpers/rn-mock"));
-vi.mock("@getpaseo/plugin/client", () => ({ useRpc: (contract: { name: string }) => contract.name === "tasks.title-update" ? rpc.generate : rpc.rename, usePaseo: () => rpc.paseo }));
+vi.mock("@getpaseo/plugin/client", () => ({ useRpc: () => rpc.rename }));
 vi.mock("@getpaseo/plugin/client/ui", async () => {
   const react = await import("react");
   const rn = await import("./helpers/rn-mock");
@@ -31,9 +31,7 @@ import { TasksTypography } from "../../client/tasks/typography";
 import { cardStrings } from "../../client/tasks/cards/strings";
 import { sampleCards } from "../../client/tasks/sample-cards";
 import { CascadeMenu, MenuBoundsContext } from "../../client/ui/menu/cascade-menu";
-import { REVEAL_TICK_MS } from "../../client/tasks/cards/title-reveal";
 import { unavailableTask } from "../../shared/task-availability";
-import { resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
 import { resetTasksLanguage } from "../../client/tasks/i18n";
 
 const theme = {
@@ -52,13 +50,10 @@ const cancel = () => tree.root.find((node) => typeof node.type === "string" && n
 beforeEach(() => {
   vi.useFakeTimers();
   rpc.rename.mockReset().mockResolvedValue({ ok: true, error: null });
-  rpc.generate.mockReset().mockResolvedValue({ state: "done", title: "Generated title" });
-  rpc.paseo.agents.ref.mockReset();
   onClose.mockReset();
 });
 afterEach(async () => {
   await act(async () => tree?.unmount());
-  resetEnhancerPreferences();
   resetTasksLanguage();
   vi.restoreAllMocks();
   vi.useRealTimers();
@@ -71,32 +66,25 @@ async function renderDialog(extra: Partial<React.ComponentProps<typeof TaskRenam
   });
 }
 
-async function reveal(expected: string) {
-  for (let index = 0; index < 80 && input().props.value !== expected; index++) {
-    await act(async () => { await vi.advanceTimersByTimeAsync(REVEAL_TICK_MS); });
-  }
-  expect(input().props.value).toBe(expected);
-}
-
 describe("task title editor", () => {
   it("uses equal host-style actions on desktop and web", async () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
-    await renderDialog({ canAutoTitle: true });
+    await renderDialog();
     const actions = tree.root.find((node) => typeof node.type === "string" && node.props.testID === "task-rename-actions");
     const buttons = actions.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "button");
-    expect(buttons.map((button) => button.props.style.flex)).toEqual([1, 1, 1]);
-    expect(buttons.map((button) => button.props.style.borderRadius)).toEqual([12, 12, 12]);
-    expect(buttons.map((button) => button.props.style.minHeight)).toEqual([32, 32, 32]);
-    expect(buttons.map((button) => button.props.style.backgroundColor)).toEqual([theme.colors.surface2, theme.colors.surface2, theme.colors.accent]);
+    expect(buttons.map((button) => button.props.style.flex)).toEqual([1, 1]);
+    expect(buttons.map((button) => button.props.style.borderRadius)).toEqual([12, 12]);
+    expect(buttons.map((button) => button.props.style.minHeight)).toEqual([32, 32]);
+    expect(buttons.map((button) => button.props.style.backgroundColor)).toEqual([theme.colors.surface2, theme.colors.accent]);
   });
 
   it.each(["ios", "android"])("keeps mobile actions below the scrollable editor on %s", async (platform) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
-    await renderDialog({ canAutoTitle: true });
+    await renderDialog();
     const content = tree.root.findByType("ModalContent" as never);
     expect(content.props.scrollable).toBe(false);
     const actions = tree.root.find((node) => typeof node.type === "string" && node.props.testID === "task-rename-actions");
-    expect(actions.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "button").map((node) => node.props.accessibilityLabel)).toEqual(["Cancel", "Save", "Generate title"]);
+    expect(actions.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "button").map((node) => node.props.accessibilityLabel)).toEqual(["Cancel", "Save"]);
     const scroll = tree.root.findByType("ScrollView" as never);
     expect(scroll.props.keyboardShouldPersistTaps).toBe("handled");
     expect(scroll.props.contentContainerStyle.flexGrow).toBe(1);
@@ -112,134 +100,14 @@ describe("task title editor", () => {
   });
 
   it("disables an already open editor when the workspace becomes unavailable", async () => {
-    await renderDialog({ canAutoTitle: true });
+    await renderDialog();
     await act(async () => input().props.onChangeText("New title"));
-    await act(async () => tree.update(<TaskRenameDialog agentId="agent-a" title="Original" strings={cardStrings("en")} theme={theme} onClose={onClose} canAutoTitle blockedReason="Working directory missing" />));
+    await act(async () => tree.update(<TaskRenameDialog agentId="agent-a" title="Original" strings={cardStrings("en")} theme={theme} onClose={onClose} blockedReason="Working directory missing" />));
     expect(save().props.disabled).toBe(true);
     expect(input().props.editable).toBe(false);
-    const automatic = tree.root.find((node) => typeof node.type === "string" && node.props.testID === "task-rename-auto-title");
-    expect(automatic.props.disabled).toBe(true);
-    await act(async () => { save().props.onPress(); automatic.props.onPress(); });
-    expect(rpc.rename).not.toHaveBeenCalled();
-    expect(rpc.generate).not.toHaveBeenCalled();
-  });
-
-  it("keeps manual editing available when only automatic titles are unavailable", async () => {
-    await renderDialog({ canAutoTitle: true, autoTitleBlockedReason: "Title model unavailable" });
-    await act(async () => input().props.onChangeText("New title"));
-    expect(save().props.disabled).toBe(false);
-    expect(tree.root.find((node) => typeof node.type === "string" && node.props.testID === "task-rename-auto-title").props.disabled).toBe(true);
+    expect(tree.root.find((node) => typeof node.type === "string" && node.props.testID === "task-rename-unavailable").children.join("")).toBe("Working directory missing");
     await act(async () => save().props.onPress());
-    expect(rpc.rename).toHaveBeenCalledWith({ agentId: "agent-a", title: "New title" });
-  });
-  it("does not restart the reveal when the final result trims streamed whitespace", async () => {
-    rpc.generate.mockResolvedValueOnce({ state: "running", text: "New title\n" })
-      .mockResolvedValueOnce({ state: "done", title: "New title" });
-    await renderDialog({ canAutoTitle: true });
-    await act(async () => tree.root.find((node) => typeof node.type === "string" && node.props.testID === "task-rename-auto-title").props.onPress());
-    await reveal("New title");
-    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-    expect(input().props.value).toBe("New title");
-    expect(save().props.disabled).toBe(false);
-    expect(tree.root.findAll((node) => node.props.testID === "task-rename-title-loading")).toHaveLength(0);
-  });
-
-  it.each(["ios", "android", "web"])("types out even a complete result, using the left icon slot for loading (%s)", async (platform) => {
-    (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
-    const title = "New streamed title";
-    rpc.generate.mockResolvedValueOnce({ state: "done", title });
-    await renderDialog({ canAutoTitle: true });
-    const automatic = () => tree.root.find((node) => typeof node.type === "string" && node.props.testID === "task-rename-auto-title");
-    await act(async () => automatic().props.onPress());
-    expect(input().props.value).toBe("Original");
-    expect((automatic().children[0] as TestRenderer.ReactTestInstance).props.testID).toBe("task-rename-title-loading");
-    expect(automatic().findAllByType("Icon" as never)).toHaveLength(0);
-    expect(automatic().findAllByType("Text" as never).map((node) => node.children.join("")).join("")).toBe("Generate title");
-    expect(save().props.disabled).toBe(true);
-    await act(async () => { await vi.advanceTimersByTimeAsync(REVEAL_TICK_MS); });
-    expect(input().props.value.length).toBeGreaterThan(0);
-    expect(input().props.value.length).toBeLessThan(title.length);
-    expect(title.startsWith(input().props.value)).toBe(true);
-    await reveal(title);
-    expect(automatic().findByType("Icon" as never).props.name).toBe("Sparkles");
-    expect(automatic().findAll((node) => node.props.testID === "task-rename-title-loading")).toHaveLength(0);
-    expect(save().props.disabled).toBe(false);
     expect(rpc.rename).not.toHaveBeenCalled();
-    expect(onClose).not.toHaveBeenCalled();
-  });
-
-  it("replaces the old title as live chunks arrive without waiting for the polling interval", async () => {
-    vi.useFakeTimers();
-    let event!: (value: unknown) => void;
-    const unsubscribe = vi.fn();
-    rpc.paseo.agents.ref.mockReturnValue({ timeline: { subscribe: (handler: (value: unknown) => void) => {
-      event = handler;
-      return Object.assign(unsubscribe, { ready: Promise.resolve() });
-    } } });
-    rpc.generate.mockResolvedValueOnce({ state: "running", helperId: "helper" })
-      .mockResolvedValueOnce({ state: "running", helperId: "helper", text: "New" })
-      .mockResolvedValueOnce({ state: "running", helperId: "helper", text: "New title" })
-      .mockResolvedValueOnce({ state: "done", title: "New title" });
-    await renderDialog({ canAutoTitle: true });
-    await act(async () => tree.root.find((node) => typeof node.type === "string" && node.props.testID === "task-rename-auto-title").props.onPress());
-    expect(input().props.value).toBe("Original");
-    const chunk = (text: string) => event({ agentId: "helper", event: { type: "timeline", item: { type: "assistant_message", text } } });
-    await act(async () => { chunk("New"); await vi.advanceTimersByTimeAsync(0); });
-    await reveal("New");
-    expect(input().props.value).toBe("New");
-    await act(async () => { chunk(" title"); await vi.advanceTimersByTimeAsync(0); });
-    await reveal("New title");
-    expect(input().props.value).toBe("New title");
-    expect(rpc.rename).not.toHaveBeenCalled();
-    expect(onClose).not.toHaveBeenCalled();
-    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-    expect(unsubscribe).toHaveBeenCalledTimes(1);
-  });
-
-  it.each(["ios", "android", "web"])("streams a preview with loading and saves only on confirmation (%s)", async (platform) => {
-    vi.useFakeTimers();
-    (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
-    rpc.generate.mockResolvedValueOnce({ state: "running" })
-      .mockResolvedValueOnce({ state: "running", text: "" })
-      .mockResolvedValueOnce({ state: "running", text: "Generated " })
-      .mockResolvedValueOnce({ state: "running", text: "Generated title" })
-      .mockResolvedValueOnce({ state: "done", title: "Final title" });
-    await renderDialog({ canAutoTitle: true });
-    const automatic = () => tree.root.find((node) => typeof node.type === "string" && node.props.testID === "task-rename-auto-title");
-    const press = automatic().props.onPress;
-    await act(async () => { press(); press(); });
-    expect(rpc.generate).toHaveBeenCalledTimes(1);
-    expect(input().props.value).toBe("Original");
-    expect(automatic().findAllByType("Text" as never).map((node) => node.children.join("")).join("")).toBe("Generate title");
-    expect(automatic().findAllByType("Icon" as never)).toHaveLength(0);
-    expect(input().props.editable).toBe(false);
-    expect(save().props.disabled).toBe(true);
-    expect(cancel().props.disabled).toBe(false);
-    expect(tree.root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-rename-title-loading")).toHaveLength(1);
-    expect(onClose).not.toHaveBeenCalled();
-    expect(rpc.rename).not.toHaveBeenCalled();
-    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-    expect(input().props.value).toBe("Original");
-    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-    await reveal("Generated");
-    expect(input().props.value).toBe("Generated");
-    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-    await reveal("Generated title");
-    expect(input().props.value).toBe("Generated title");
-    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-    await reveal("Final title");
-    expect(input().props.value).toBe("Final title");
-    expect(input().props.editable).toBe(true);
-    expect(save().props.disabled).toBe(false);
-    expect(tree.root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-rename-title-loading")).toHaveLength(0);
-    expect(rpc.generate.mock.calls.every(([request]) => request.mode === "preview")).toBe(true);
-    expect(rpc.generate.mock.calls[0]?.[0]).toMatchObject({ action: "start", language: expect.stringMatching(/^(en|zh)$/) });
-    expect(rpc.generate.mock.calls.slice(1).every(([request]) => request.action === "status" && !("language" in request))).toBe(true);
-    expect(rpc.rename).not.toHaveBeenCalled();
-    expect(onClose).not.toHaveBeenCalled();
-    await act(async () => save().props.onPress());
-    expect(rpc.rename).toHaveBeenCalledExactlyOnceWith({ agentId: "agent-a", title: "Final title" });
-    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it.each(["ios", "android", "web"])("wraps the title within the editor width without clipping native intrinsic height (%s)", async (platform) => {
@@ -267,64 +135,6 @@ describe("task title editor", () => {
     expect(input().props.style.height).toBe(64);
     await act(async () => input().props.onContentSizeChange({ nativeEvent: { contentSize: { width: 260, height: 20 } } }));
     expect(input().props.style.height).toBe(input().props.style.minHeight);
-  });
-
-  it.each(["cancel", "dismiss"])("discards a running preview on %s without saving or restoring it on reopen", async (action) => {
-    vi.useFakeTimers();
-    rpc.generate.mockResolvedValueOnce({ state: "running", text: "Partial title" }).mockResolvedValueOnce({ state: "done", title: "Final title" });
-    await renderDialog({ canAutoTitle: true });
-    await act(async () => tree.root.find((node) => typeof node.type === "string" && node.props.testID === "task-rename-auto-title").props.onPress());
-    await act(async () => action === "cancel" ? cancel().props.onPress() : tree.root.findByType("HostModal" as never).props.onOpenChange(false));
-    expect(onClose).toHaveBeenCalledTimes(1);
-    await act(async () => tree.unmount());
-    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-    expect(rpc.rename).not.toHaveBeenCalled();
-    await renderDialog({ canAutoTitle: true });
-    expect(input().props.value).toBe("Original");
-    expect(save().props.disabled).toBe(true);
-  });
-
-  it("keeps generation errors inside the editor and permits retry", async () => {
-    rpc.generate.mockResolvedValueOnce({ state: "error", error: "Provider failed" });
-    await renderDialog({ canAutoTitle: true });
-    const automatic = () => tree.root.find((node) => typeof node.type === "string" && node.props.testID === "task-rename-auto-title");
-    await act(async () => automatic().props.onPress());
-    expect(tree.root.find((node) => typeof node.type === "string" && node.props.accessibilityRole === "alert").children.join("")).toContain("Provider failed");
-    expect(onClose).not.toHaveBeenCalled();
-    expect(rpc.rename).not.toHaveBeenCalled();
-    expect(automatic().props.disabled).toBe(false);
-    await act(async () => automatic().props.onPress());
-    await reveal("Generated title");
-    expect(input().props.value).toBe("Generated title");
-    expect(tree.root.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "alert")).toHaveLength(0);
-  });
-
-  it.each(["en", "zh"] as const)("previews with the menu icon and keeps the editor open until save (%s)", async (language) => {
-    updateEnhancerPreferences({ language });
-    await renderDialog({ canAutoTitle: true, strings: cardStrings(language) });
-    const button = tree.root.find((node) => typeof node.type === "string" && node.props.testID === "task-rename-auto-title");
-    expect(button.props.accessibilityLabel).toBe(language === "zh" ? "生成标题" : "Generate title");
-    expect(button.findAllByType("Text" as never).some((node) => node.children.join("") === cardStrings(language).generateTitle)).toBe(true);
-    expect(button.findByType("Icon" as never).props.name).toBe("Sparkles");
-    await act(async () => button.props.onPress());
-    expect(rpc.generate).toHaveBeenCalledExactlyOnceWith({ agentId: "agent-a", action: "start", mode: "preview", language });
-    expect(onClose).not.toHaveBeenCalled();
-    await reveal("Generated title");
-    expect(input().props.value).toBe("Generated title");
-    expect(rpc.rename).not.toHaveBeenCalled();
-    await act(async () => input().props.onChangeText("Edited generated title"));
-    await act(async () => save().props.onPress());
-    expect(rpc.rename).toHaveBeenCalledExactlyOnceWith({ agentId: "agent-a", title: "Edited generated title" });
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it("disables automatic generation while an existing title job is running", async () => {
-    await renderDialog({ canAutoTitle: true, autoTitlePending: true });
-    const button = tree.root.find((node) => typeof node.type === "string" && node.props.testID === "task-rename-auto-title");
-    expect(button.props.disabled).toBe(true);
-    await act(async () => button.props.onPress());
-    expect(rpc.generate).not.toHaveBeenCalled();
-    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("prefills the title, blocks unchanged and blank values, then saves the trimmed title", async () => {
@@ -370,7 +180,7 @@ describe("task title editor", () => {
   it("prevents duplicate requests and dismissal while saving", async () => {
     let finish!: (result: { ok: boolean; error: null }) => void;
     rpc.rename.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
-    await renderDialog({ canAutoTitle: true });
+    await renderDialog();
     await act(async () => input().props.onChangeText("Draft"));
     const press = save().props.onPress;
     await act(async () => { press(); press(); });
@@ -378,10 +188,6 @@ describe("task title editor", () => {
     expect(save().props.accessibilityState).toEqual({ disabled: true, busy: true });
     expect(cancel().props.disabled).toBe(true);
     expect(input().props.editable).toBe(false);
-    const automatic = tree.root.find((node) => typeof node.type === "string" && node.props.testID === "task-rename-auto-title");
-    expect(automatic.props.disabled).toBe(true);
-    await act(async () => automatic.props.onPress());
-    expect(rpc.generate).not.toHaveBeenCalled();
     await act(async () => tree.root.findByType("HostModal" as never).props.onOpenChange(false));
     expect(onClose).not.toHaveBeenCalled();
     await act(async () => finish({ ok: true, error: null }));
@@ -392,7 +198,7 @@ describe("task title editor", () => {
 describe("task card rename entry", () => {
   const card = sampleCards(Date.parse("2026-10-20T09:00:00Z"))[0]!;
   it.each([
-    ["u", "read"], ["n", "unread"], ["a", "archive"], ["t", "autoTitle"], ["o", "openParent"], ["b", "revealParent"],
+    ["u", "read"], ["n", "unread"], ["a", "archive"], ["o", "openParent"], ["b", "revealParent"],
   ] as const)("runs the %s row (%s) without drawing the menu", async (key, name) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     onClose.mockClear();
@@ -584,50 +390,11 @@ describe("task card rename entry", () => {
     expect(onClose).toHaveBeenCalledTimes(4);
   });
 
-  it.each(["touch", "pointer", "tablet"])("starts automatic title generation from the %s menu and closes it", async (kind) => {
-    const autoTitle = vi.fn();
-    (globalThis as { __rnMockOS?: string }).__rnMockOS = kind === "pointer" ? "web" : "ios";
-    await act(async () => {
-      tree = TestRenderer.create(<CardContextMenu point={kind === "touch" ? null : { x: 20, y: 30 }} card={card} strings={cardStrings("zh")} actions={{ children: 0, autoTitle }} theme={theme} onClose={onClose} />);
-    });
-    if (kind === "touch") {
-      await act(async () => tree.root.find((node) => typeof node.type === "string" && node.props.accessibilityLabel === "自动更新标题").props.onPress());
-    } else {
-      const menu = tree.root.findByType(CascadeMenu);
-      const items = menu.props.sections.flatMap((section: { items: Array<{ key: string }> }) => section.items);
-      const index = items.findIndex((item: { key: string }) => item.key === "auto-title");
-      await act(async () => tree.root.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "menuitem")[index]!.props.onPress());
-    }
-    expect(autoTitle).toHaveBeenCalledTimes(1);
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it("disables the automatic action while a title request is pending", async () => {
-    await act(async () => {
-      tree = TestRenderer.create(<CardContextMenu point={null} card={card} strings={cardStrings("zh")} actions={{ children: 0, autoTitle: vi.fn(), autoTitlePending: true }} theme={theme} onClose={onClose} />);
-    });
-    expect(tree.root.find((node) => typeof node.type === "string" && node.props.accessibilityLabel === "正在更新标题…").props.disabled).toBe(true);
-  });
-
-  it.each(["ios", "android", "web"])("offers automatic titles and editor previews on archived cards (%s)", async (platform) => {
+  it.each(["ios", "android", "web"])("renames archived cards (%s)", async (platform) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
-    const autoTitle = vi.fn();
     await act(async () => {
-      tree = TestRenderer.create(<CardContextMenu point={platform === "web" ? { x: 20, y: 30 } : null} card={{ ...card, lane: "archived" }} strings={cardStrings("zh")} actions={{ children: 0, autoTitle }} theme={theme} onClose={onClose} />);
+      tree = TestRenderer.create(<CardContextMenu point={platform === "web" ? { x: 20, y: 30 } : null} card={{ ...card, lane: "archived" }} strings={cardStrings("zh")} actions={{ children: 0 }} theme={theme} onClose={onClose} />);
     });
-    if (platform === "web") {
-      const items = tree.root.findByType(CascadeMenu).props.sections.flatMap((section: { items: Array<{ key: string; disabled?: boolean }> }) => section.items);
-      const index = items.findIndex((item: { key: string }) => item.key === "auto-title");
-      expect(index).toBeGreaterThanOrEqual(0);
-      expect(items[index].disabled).toBeFalsy();
-      await act(async () => tree.root.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "menuitem")[index]!.props.onPress());
-    } else {
-      const automatic = tree.root.find((node) => typeof node.type === "string" && node.props.accessibilityLabel === "自动更新标题");
-      expect(automatic.props.disabled).toBeFalsy();
-      await act(async () => automatic.props.onPress());
-    }
-    expect(autoTitle).toHaveBeenCalledTimes(1);
-    onClose.mockClear();
     if (platform === "web") {
       const items = tree.root.findByType(CascadeMenu).props.sections.flatMap((section: { items: Array<{ key: string }> }) => section.items);
       const index = items.findIndex((item: { key: string }) => item.key === "rename");
@@ -635,17 +402,17 @@ describe("task card rename entry", () => {
     } else {
       await act(async () => tree.root.find((node) => typeof node.type === "string" && node.props.accessibilityLabel === "修改标题").props.onPress());
     }
-    await act(async () => tree.root.find((node) => typeof node.type === "string" && node.props.testID === "task-rename-auto-title").props.onPress());
-    await reveal("Generated title");
-    expect(rpc.generate).toHaveBeenCalledWith({ agentId: card.id, action: "start", mode: "preview", language: expect.stringMatching(/^(en|zh)$/) });
-    expect(rpc.rename).not.toHaveBeenCalled();
-    expect(onClose).not.toHaveBeenCalled();
+    expect(input().props.value).toBe(card.title);
+    await act(async () => input().props.onChangeText("Archived task"));
+    await act(async () => input().props.onSubmitEditing());
+    expect(rpc.rename).toHaveBeenCalledExactlyOnceWith({ agentId: card.id, title: "Archived task" });
+    expect(onClose).toHaveBeenCalledOnce();
   });
+
   it.each(["touch", "pointer", "tablet"])("replaces the %s menu with an editor without closing its owner", async (kind) => {
-    const autoTitle = vi.fn();
     (globalThis as { __rnMockOS?: string }).__rnMockOS = kind === "pointer" ? "web" : "ios";
     await act(async () => {
-      tree = TestRenderer.create(<CardContextMenu point={kind === "touch" ? null : { x: 20, y: 30 }} card={card} strings={cardStrings("zh")} actions={{ children: 0, autoTitle }} theme={theme} onClose={onClose} />);
+      tree = TestRenderer.create(<CardContextMenu point={kind === "touch" ? null : { x: 20, y: 30 }} card={card} strings={cardStrings("zh")} actions={{ children: 0 }} theme={theme} onClose={onClose} />);
     });
     if (kind === "touch") {
       await act(async () => tree.root.find((node) => typeof node.type === "string" && node.props.accessibilityLabel === "修改标题").props.onPress());
@@ -659,16 +426,10 @@ describe("task card rename entry", () => {
     expect(tree.root.findByType(TaskRenameDialog).props.agentId).toBe(card.id);
     expect(input().props.value).toBe(card.title);
     expect(onClose).not.toHaveBeenCalled();
-    await act(async () => tree.root.find((node) => typeof node.type === "string" && node.props.testID === "task-rename-auto-title").props.onPress());
-    expect(autoTitle).not.toHaveBeenCalled();
-    expect(rpc.generate).toHaveBeenCalledWith({ agentId: card.id, action: "start", mode: "preview", language: expect.stringMatching(/^(en|zh)$/) });
-    await reveal("Generated title");
-    expect(input().props.value).toBe("Generated title");
-    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("keeps an editor opened before the workspace went away guarded, while a new menu hides the row", async () => {
-    const element = (subject: typeof card, key = "menu") => <CardContextMenu key={key} point={null} card={subject} strings={cardStrings("en")} actions={{ children: 0, autoTitle: vi.fn() }} theme={theme} onClose={onClose} />;
+    const element = (subject: typeof card, key = "menu") => <CardContextMenu key={key} point={null} card={subject} strings={cardStrings("en")} actions={{ children: 0 }} theme={theme} onClose={onClose} />;
     await act(async () => { tree = TestRenderer.create(element(card)); });
     await act(async () => tree.root.find((node) => typeof node.type === "string" && node.props.accessibilityLabel === "Edit title").props.onPress());
     await act(async () => input().props.onChangeText("New title"));
@@ -680,7 +441,7 @@ describe("task card rename entry", () => {
     await act(async () => save().props.onPress());
     expect(rpc.rename).not.toHaveBeenCalled();
     await act(async () => tree.update(element(gone, "fresh")));
-    expect(tree.root.findAll((node) => node.props.accessibilityLabel === "Edit title" || node.props.accessibilityLabel === "Automatically update title")).toHaveLength(0);
+    expect(tree.root.findAll((node) => node.props.accessibilityLabel === "Edit title")).toHaveLength(0);
   });
 
   it("does not offer editing for a provider's read-only subagent", async () => {

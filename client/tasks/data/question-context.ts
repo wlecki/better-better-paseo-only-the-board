@@ -78,15 +78,11 @@ export function questionContextText(rows: readonly Row[], permission: Pick<TaskP
   return { state: "ready", text: parts.join("\n\n"), ...(timestamp !== undefined ? { timestamp } : {}) };
 }
 
-/**
- * Whether the details show the note above their inline answer. A blocking
- * question's note is the latest reply the details already show; an async
- * one's is not, the turn having replied again since. Only a read note that
- * differs shows, so the details never flash a skeleton they then take back.
- */
-export function detailsShowNote(note: QuestionContext, reply: { state: string; timestamp?: string }): boolean {
+// A note can span several messages and share a timestamp with the last reply.
+// Wait for both reads before deciding whether the reply already covers it.
+export function detailsShowNote(note: QuestionContext, reply: { state: string; timestamp?: string; text?: string }): boolean {
   if (note.state !== "ready" || reply.state === "idle" || reply.state === "loading") return false;
-  return reply.state !== "ready" || note.timestamp === undefined || note.timestamp !== reply.timestamp;
+  return reply.state !== "ready" || note.timestamp === undefined || note.timestamp !== reply.timestamp || note.text !== reply.text;
 }
 
 interface Entry { value: QuestionContext; ticket: number }

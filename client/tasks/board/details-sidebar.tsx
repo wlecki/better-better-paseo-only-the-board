@@ -1,9 +1,5 @@
-import { chatTarget } from "../cards/detail-chat";
-import { SidebarFilePanel } from "../../details/file-preview";
 import { useHomeDirectory } from "../../state/home-directory";
 import { useDetailTimeline } from "../data/todo-summary";
-import { selectionWithoutComposer } from "../../components/selection-actions";
-import { PreferenceSyncSlot } from "../../state/preference-sync-slot";
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { SHEET_EDGE, SHEET_SURFACE_INSET, SHEET_SURFACE_PADDING } from "../../ui/tokens/sheet";
@@ -12,21 +8,19 @@ import { Icon, TextInput } from "@getpaseo/plugin/client/ui";
 import { tipProps } from "../cards/card-hints";
 import { TaskText as Text, HOST_FONT as F, HOST_LINE, useTasksFontScale, taskControlHeight } from "../typography";
 import { useHover } from "../../ui/use-hover";
-import { useReducedMotion } from "../../ui/use-reduced-motion";
-import { liftStyle, scaleStyle, surfaceLift } from "../cards/surface-lift";
 import { usePressCue } from "../cards/action-pressable";
 import { hoverFill } from "../hover-fill";
 import { HoverControl } from "../hover-control";
 import { BrandMark, DETAIL_CARD, DetailActionBar, DetailCard, detailGutter, detailScrollProps, outsideIndicator, ProjectIcon, requestInSection, RoundIcon, StatusIcon, TagMark, TaskDetailCards, taskTokens, tildePath, type DetailNotice, type TaskTokens } from "../cards";
 import { TASK_TOOLBAR_METRICS } from "../toolbar-metrics";
-import { LANE_STATUS, searchMessageKey, taskKey, turnRunning, type LaneId, type TaskCard } from "../model";
+import { LANE_STATUS, searchMessageKey, turnRunning, type LaneId, type TaskCard } from "../model";
 
 import { activeStopChildren } from "../actions/stop-targets";
 import { SheetFoot, SheetScrollRoom } from "../sheet-motion";
 import { useFirstPrompt } from "../data/first-prompt";
 import { lastHumanMessageVersion, useLastHumanMessage } from "../data/last-human-message";
 import { lastMessageVersion, useLastMessage } from "../data/last-message";
-import { detailsShowNote, useQuestionContext } from "../data/question-context";
+import { useQuestionContext } from "../data/question-context";
 import { useSessionTokens } from "../data/session-tokens";
 import { useSubagentTimeline } from "../data/subagent-timeline";
 import { FILTER_GROUP_ORDER, FILTER_ICONS, buildFilterOptions, clearedParams, filterSummary, shownFilterOptions, toggleProject, type FilterOption, type ShownFilterOptions } from "./filter-options";
@@ -40,7 +34,6 @@ import { selectedCard } from "./selected-card";
 import { CardContextMenu } from "../cards/card-menu";
 import { cardStrings } from "../cards/strings";
 import { archivable, archiveOnHost, openOnHost, openParent, parentOpensInPaseo, pressOnHost, readKey, remoteCard, remoteUnarchiveBlocked, revealOnHost, type TaskHost } from "../model";
-import { useTitleUpdateState } from "../actions/title-update";
 import { cardApi } from "../data/route-owner";
 
 type GroupKind = (typeof FILTER_GROUP_ORDER)[number];
@@ -222,26 +215,22 @@ function DetailsSidebarView(props: DetailsSidebarProps) {
   if (short) {
     const parked = outsideIndicator(props.scrollAll === true && props.touch === true);
     return (
-      <View {...selectionWithoutComposer} style={{ flex: 1, minHeight: 0 }} onLayout={onLayout} testID={props.testID ?? "details-sidebar"}>
+      <View style={{ flex: 1, minHeight: 0 }} onLayout={onLayout} testID={props.testID ?? "details-sidebar"}>
         {/* Keyed by the card: a jump to the parent or back starts at the top. */}
-        <SidebarFilePanel taskId={selectionIdentity}>
-          <SheetScrollRoom>
-            <ScrollView key={selectionIdentity ?? ""} style={{ flex: 1, marginRight: parked?.marginRight ?? 0 }} contentContainerStyle={{ gap: DETAIL_CARD.gap, paddingRight: parked?.paddingRight ?? 0 }} {...detailScrollProps("column")} testID="details-sidebar-scroll">
-              {content}
-            </ScrollView>
-          </SheetScrollRoom>
-          {sheetActions}
-        </SidebarFilePanel>
+        <SheetScrollRoom>
+          <ScrollView key={selectionIdentity ?? ""} style={{ flex: 1, marginRight: parked?.marginRight ?? 0 }} contentContainerStyle={{ gap: DETAIL_CARD.gap, paddingRight: parked?.paddingRight ?? 0 }} {...detailScrollProps("column")} testID="details-sidebar-scroll">
+            {content}
+          </ScrollView>
+        </SheetScrollRoom>
+        {sheetActions}
       </View>
     );
   }
   return (
-    <View {...selectionWithoutComposer} style={{ flex: 1, minHeight: 0, gap: DETAIL_CARD.gap }} onLayout={onLayout} testID={props.testID ?? "details-sidebar"}>
+    <View style={{ flex: 1, minHeight: 0, gap: DETAIL_CARD.gap }} onLayout={onLayout} testID={props.testID ?? "details-sidebar"}>
       {/* A tabbed card gives up the room inside, above its own foot. */}
-      <SidebarFilePanel taskId={selectionIdentity}>
-        {columns ? <SheetScrollRoom>{content}</SheetScrollRoom> : content}
-        {sheetActions}
-      </SidebarFilePanel>
+      {columns ? <SheetScrollRoom>{content}</SheetScrollRoom> : content}
+      {sheetActions}
     </View>
   );
 }
@@ -280,19 +269,6 @@ const SidebarDetails = memo(SidebarDetailsView, (last: SidebarDetailsProps, next
   return keys.length === Object.keys(last).length && keys.every((key) => (key === "board" ? sameDetailsBoard(last.board, next.board) : last[key] === next[key]));
 });
 
-export function useDetailChat(board: BoardController, card: TaskCard | undefined, tabs: boolean) {
-  const host = tabs && card ? chatTarget(card, board.hostId) : undefined;
-  const target = host && card ? searchMessageKey(card) : null;
-  const [selected, select] = useState<string | null>(null);
-  // A hidden board releases the embed, but only a different or unavailable task clears the choice.
-  if (selected !== null && selected !== target) select(null);
-  return useMemo(() => ({
-    host: board.visible ? host : undefined,
-    preview: selected !== null && selected === target,
-    setPreview: (open: boolean) => select(open ? target : null),
-  }), [board.visible, host, selected, target]);
-}
-
 function SidebarDetailsView(props: SidebarDetailsProps) {
   const { board, card, dispatch } = props;
   const strings = board.strings.sidebar;
@@ -310,17 +286,10 @@ function SidebarDetailsView(props: SidebarDetailsProps) {
       : outsideHistoryWindow
         ? { icon: "Clock", text: board.strings.archivedLane.outsideWindow, action: { label: board.strings.archivedLane.showAllHistory, onPress: () => board.setParams((params) => ({ ...params, doneWindow: "all" })) } }
         : { icon: "EyeOff", text: strings.hidden, action: { label: board.strings.clearFilters, onPress: () => board.setParams((params) => ({ ...clearedParams(params), hideSubtasks: false })) } };
-  const chat = useDetailChat(board, card, props.tabs);
-  const { firstPrompt, humanMessage, lastMessage, sessionTokens, questionContext, todo } = useDetailReads(board, card, chat.preview);
-  return (<>
-    <PreferenceSyncSlot />
+  const { firstPrompt, humanMessage, lastMessage, sessionTokens, questionContext, todo } = useDetailReads(board, card);
+  return (
     <TaskDetailCards
       key={props.tabs ? searchMessageKey(card) : undefined}
-
-      chat={chat}
-      // Translation runs through this plugin's server (free service or the configured endpoint)
-      // and does not read the card's daemon, so another host's card translates too.
-      translationAgentId={card.subagent ? card.parent?.id ?? card.id : card.id}
       {...detailActions(board, card)}
       searchQuery={board.params.query}
       theme={props.theme}
@@ -339,7 +308,6 @@ function SidebarDetailsView(props: SidebarDetailsProps) {
         props.onReveal(agentId, card.host, null);
       }}
       onSubtaskMenu={props.onMenu}
-      titleUpdates={remoteCard(card) || card.subagent ? undefined : board.callbacks.titleUpdates}
       todo={todo}
       firstPrompt={firstPrompt}
       sessionTokens={sessionTokens}
@@ -355,20 +323,16 @@ function SidebarDetailsView(props: SidebarDetailsProps) {
       onTabChange={(tab) => dispatch({ type: "tab", tab })}
       scrollHeader={props.scrollHeader}
     />
-  </>);
+  );
 }
 
 function SidebarCardMenu(props: { board: BoardController; card: TaskCard; theme: PluginTheme; point: { x: number; y: number }; onClose(): void }) {
   const { board, card } = props;
   const callbacks = board.callbacks;
   const localReal = !remoteCard(card) && !card.subagent;
-  const titleUpdates = localReal ? callbacks.titleUpdates : undefined;
-  const title = useTitleUpdateState(titleUpdates, card.id);
   const children = activeStopChildren(card).length;
   const canStop = localReal && (card.stoppable || children > 0) && !!callbacks.onStop;
   return <CardContextMenu point={props.point} card={card} theme={props.theme} strings={cardStrings(board.language)} onClose={props.onClose} actions={{
-    autoTitle: titleUpdates ? () => titleUpdates.start(card.id) : undefined,
-    autoTitlePending: localReal && (title.state === "running" || board.callbacks.titleUpdates?.revealing().has(card.id)),
     open: callbacks.onOpen && !card.subagent ? () => openOnHost(card.id, card, callbacks.onOpen) : undefined,
     focusHost: callbacks.onFocusHost ? () => callbacks.onFocusHost?.(card) : undefined,
     openParent: callbacks.onOpen && parentOpensInPaseo(card) ? () => openParent(card, callbacks.onOpen) : undefined,
@@ -400,10 +364,10 @@ function SidebarCardMenu(props: { board: BoardController; card: TaskCard; theme:
  * a closed agent. Reading its timeline resumes it; opening the card is that
  * request, so the reader does not also press Load.
  */
-export function useDetailReads(board: BoardController, card: TaskCard | undefined, preview = false) {
+export function useDetailReads(board: BoardController, card: TaskCard | undefined) {
   const subagent = card?.subagent ? card : undefined;
   const agent = card && !card.subagent ? card : undefined;
-  const shown = board.visible && !preview && agent !== undefined;
+  const shown = board.visible && agent !== undefined;
   // The card's own daemon, from the card as drawn: these reads start in layout effects, before the board commits its routing.
   const paseo = cardApi(board.paseo, agent);
   const todo = useDetailTimeline(paseo, agent?.id ?? "", shown);
@@ -426,7 +390,7 @@ export function useDetailReads(board: BoardController, card: TaskCard | undefine
   );
   const asking = shown && agent.lane === "needs_input" && agent.permission?.kind === "question" ? agent.permission : null;
   const questionRead = useQuestionContext(paseo, agent?.id ?? "", asking);
-  const questionContext = asking && detailsShowNote(questionRead.context, lastMessage.prompt) ? questionRead : null;
+  const questionContext = asking ? questionRead : null;
   return subagent ? { ...subagentReads, humanMessage: null, sessionTokens: null, questionContext: null, todo: null } : { firstPrompt, humanMessage, lastMessage, sessionTokens, questionContext, todo };
 }
 

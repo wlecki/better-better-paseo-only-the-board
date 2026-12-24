@@ -142,7 +142,7 @@ interface UpdateEnvelope {
 
 /** What the watch cannot do in the background goes to the plugin's log, as the server's other failures do. */
 function report(error: unknown): void {
-  console.error(`[better-paseo] parent origins: ${message(error)}`);
+  console.error(`[only-the-board] parent origins: ${message(error)}`);
 }
 
 function time(value: string | null | undefined): number {

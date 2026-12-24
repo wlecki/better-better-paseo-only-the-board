@@ -249,12 +249,12 @@ async function openHostClient(clientId: string, forWorkspaceApi = false) {
   }
 }
 
-export async function connectHostDaemon(clientId = "cid_better_paseo_tasks"): Promise<HostDaemon | null> {
+export async function connectHostDaemon(clientId = "cid_only_the_board_tasks"): Promise<HostDaemon | null> {
   if (!process.argv[1]) return null;
   try {
     return await openHostClient(clientId);
   } catch (error) {
-    console.error(`[better-paseo] daemon connection failed: ${error instanceof Error ? error.message : String(error)}`);
+    console.error(`[only-the-board] daemon connection failed: ${error instanceof Error ? error.message : String(error)}`);
     return null;
   }
 }
@@ -263,7 +263,7 @@ export async function connectHostDaemon(clientId = "cid_better_paseo_tasks"): Pr
 // Share one opted-in API for reads, watches and helper lifetimes. Older hosts use
 // their embedded API and never open a second session.
 async function openWorkspaceSession() {
-  const client = await openHostClient("cid_better_paseo_workspaces", true);
+  const client = await openHostClient("cid_only_the_board_workspaces", true);
   if (!client) return null;
   try {
     const require = createRequire(process.argv[1]!);
@@ -296,7 +296,7 @@ export function workspaceApi(paseo: PaseoApi) {
 export function closeWorkspaceSession() {
   const pending = session;
   session = undefined;
-  void pending?.then((value) => value?.close()).catch((error) => console.error("[better-paseo] workspace session close failed", error));
+  void pending?.then((value) => value?.close()).catch((error) => console.error("[only-the-board] workspace session close failed", error));
 }
 
 /** The daemon's `listen` as a WebSocket URL: "127.0.0.1:6767" or a unix socket path. */

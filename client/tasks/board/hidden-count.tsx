@@ -1,4 +1,4 @@
-import { pluginRoot } from "../../components/focus-ring";
+import { pluginRoot } from "../../components/text-selection";
 import { SHEET_EDGE, SHEET_SURFACE_BLEED, sheetButtonStyle, sheetFooterStyle } from "../../ui/tokens/sheet";
 import { scrollEdgeShadow } from "../../ui/tokens/float";
 import React, { useLayoutEffect, useRef, useState } from "react";

@@ -39,51 +39,16 @@ import {
 } from "../../client/tasks/board/navigation";
 import { activeChips, buildFilterOptions, cardFilterState, filterToCard, searchWorkspaceGroups, clearedParams, emptyGroupsIcon, groupChips, isChipGroup, projectOptions, shownFilterOptions, toggleProject, type ChipGroup } from "../../client/tasks/board/filter-options";
 import { boardPalette, buttonOutline, cubicBezier } from "../../client/tasks/board/board-style";
-import { hiddenSubtaskCount, holdRevealingTitles, keepSameLanes, restoredStops, withStopReasons } from "../../client/tasks/board/use-board";
+import { hiddenSubtaskCount, keepSameLanes, restoredStops, withStopReasons } from "../../client/tasks/board/use-board";
 import { BOARD_STRINGS } from "../../client/tasks/board/strings";
 import { hostLanguage, resetTasksLanguage, resolveTasksLanguage } from "../../client/tasks/i18n";
-import { resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
 import { sampleCards } from "../../client/tasks/sample-cards";
 import { ACTIVE_LANE_ORDER, EMPTY_FILTERS, LANE_ORDER, openOnHost, type LaneId, type LaneModel, type TaskCard } from "../../client/tasks/model";
 import { filterLanes, type TasksHandle } from "../../client/tasks/data";
 
 const defaults = { hideSubtasks: false, doneWindow: "24h" as const };
 
-describe("title refresh", () => {
-  it("accepts timeline eligibility changes while holding the title and position", () => {
-    const lanes = handle().lanes;
-    const first = lanes.done.cards[0]!;
-    const target = { ...first, id: "target", title: "Old title", autoReadTimeline: true };
-    const updated = { ...target, title: "New title", autoReadTimeline: false };
-    const last = { ...lanes, done: { ...lanes.done, cards: [first, target] } };
-    const next = { ...last, done: { ...last.done, cards: [updated, first] } };
-    expect(holdRevealingTitles(last, next, new Set([target.id])).done.cards)
-      .toEqual([first, { ...target, autoReadTimeline: false }]);
-  });
-
-  it("lets another host's task under the id take the row at once, not held as the revealing one", () => {
-    const lanes = handle().lanes;
-    const first = lanes.done.cards[0]!;
-    const studio = { id: "studio", label: "Studio", local: false, online: true };
-    const target = { ...first, id: "target", title: "Old title" };
-    const other = { ...target, title: "Studio's task", host: studio };
-    const last = { ...lanes, done: { ...lanes.done, cards: [first, target] } };
-    const next = { ...last, done: { ...last.done, cards: [other, first] } };
-    expect(holdRevealingTitles(last, next, new Set([target.id])).done.cards).toEqual([other, first]);
-  });
-
-  it("does not hold another host's renamed task while the board's own task under its id reveals a title", () => {
-    const lanes = handle().lanes;
-    const first = lanes.done.cards[0]!;
-    const studio = { id: "studio", label: "Studio", local: false, online: true };
-    // The board's own task left mid-reveal; Studio's task under the id took the row, and is renamed now.
-    const other = { ...first, id: "target", title: "Studio's task", host: studio };
-    const renamed = { ...other, title: "Studio's task, renamed" };
-    const last = { ...lanes, done: { ...lanes.done, cards: [first, other] } };
-    const next = { ...last, done: { ...last.done, cards: [renamed, first] } };
-    expect(holdRevealingTitles(last, next, new Set([other.id])).done.cards).toEqual([renamed, first]);
-  });
-
+describe("opening tasks", () => {
   it("opens a provider subagent's card on its parent's tab, judged on the card pressed", () => {
     const studio = { id: "studio", label: "Studio", local: false, online: true };
     const sample = sampleCards().find((card) => card.id === "sample-done")!;
@@ -96,75 +61,7 @@ describe("title refresh", () => {
     expect(open.mock.calls).toEqual([["parent"], ["parent", studio], ["parent"]]);
   });
 
-  it("accepts availability and status while holding the title and position", () => {
-    const lanes = handle().lanes;
-    const first = lanes.done.cards[0]!;
-    const target = { ...first, id: "target", title: "Old title", autoReadTimeline: true };
-    const availability = { issue: null, blocked: { read: { code: "directory_missing" as const, detail: "/fixture/missing" } } };
-    const updated = { ...target, title: "New title", status: "failed" as const, availability };
-    const last = { ...lanes, done: { ...lanes.done, cards: [first, target] } };
-    const next = { ...last, done: { ...last.done, cards: [updated, first] } };
-    expect(holdRevealingTitles(last, next, new Set([target.id])).done.cards)
-      .toEqual([first, { ...target, status: "failed", availability }]);
-  });
-
-  it("does not duplicate a historical child when its parent's old title is still revealing", () => {
-    const sample = sampleCards().find((card) => card.id === "sample-done")!;
-    const child: TaskCard = { ...sample, id: "child", title: "Child", lane: "archived", status: "archived", archived: "agent", children: [], parent: { id: "parent", title: "Old title", missing: false, archived: false } };
-    const parent: TaskCard = { ...sample, id: "parent", title: "Old title", lane: "archived", status: "archived", archived: "agent", parent: null, children: [{ id: child.id, title: child.title, status: child.status, lane: child.lane, timing: child.timing }] };
-    const lanes = handle().lanes;
-    const previous = { ...lanes, archived: { ...lanes.archived, cards: [parent, child] } };
-    const next = { ...lanes, archived: { ...lanes.archived, cards: [{ ...parent, title: "New title", children: [] }, { ...child, parent: { ...child.parent!, detached: true as const } }] } };
-    const held = holdRevealingTitles(previous, next, new Set([parent.id]));
-    const filtered = filterLanes(held, { ...EMPTY_FILTERS, hideSubtasks: true });
-    expect(filtered.archived.cards.map((card) => card.id)).toEqual([parent.id]);
-    expect(filtered.archived.cards[0]?.children.map((row) => row.id)).toEqual([child.id]);
-  });
-
-  it.each(LANE_ORDER)("holds only the revealing card at its old position, then accepts the final update once (%s)", (lane) => {
-    const lanes = handle().lanes;
-    const first = { ...lanes.done.cards[0]!, id: "first", lane };
-    const target = { ...first, id: "target", title: "Old title" };
-    const last = { ...lanes, [lane]: { ...lanes[lane], cards: [first, target] } };
-    const updated = { ...target, title: "Complete generated title", timing: { ...target.timing, updatedAt: "2026-10-28T00:00:00Z" } };
-    const next = { ...last, [lane]: { ...last[lane], cards: [updated, first] } };
-    const held = holdRevealingTitles(last, next, new Set([target.id]));
-    expect(held[lane].cards).toEqual([first, target]);
-    expect(keepSameLanes(last, held)).toBe(last);
-    for (const other of LANE_ORDER) if (other !== lane) expect(held[other]).toBe(last[other]);
-    const released = holdRevealingTitles(held, next, new Set());
-    expect(released).toBe(next);
-    expect(released[lane].cards[0]).toBe(updated);
-    expect(released[lane].cards[1]).toBe(first);
-  });
-
-  it("does not defer a status update or a move to another lane", () => {
-    const lanes = handle().lanes;
-    const target = lanes.running.cards[0]!;
-    const status = { ...target, error: "Task status updated" };
-    const next = { ...lanes, running: { ...lanes.running, cards: [status] } };
-    expect(holdRevealingTitles(lanes, next, new Set([target.id]))).toBe(next);
-    const moved = { ...next, running: { ...next.running, cards: [] }, done: { ...next.done, cards: [{ ...status, lane: "done" as const, title: "Generated title" }] } };
-    expect(holdRevealingTitles(lanes, moved, new Set([target.id]))).toBe(moved);
-  });
-
-  it("keeps other card updates and paging live, and does not restore a removed card", () => {
-    const lanes = handle().lanes;
-    const first = { ...lanes.done.cards[0]!, id: "first", lane: "archived" as const };
-    const target = { ...first, id: "target" };
-    const last = { ...lanes, archived: { ...lanes.archived, cards: [first, target] } };
-    const updatedFirst = { ...first, title: "Unrelated update" };
-    const next = { ...last, archived: { ...last.archived, cards: [{ ...target, title: "Generated" }, updatedFirst], hasMore: true } };
-    const held = holdRevealingTitles(last, next, new Set([target.id]));
-    expect(held.archived.cards).toEqual([updatedFirst, target]);
-    expect(held.archived.cards[0]).toBe(updatedFirst);
-    expect(held.archived.hasMore).toBe(true);
-    const removed = { ...next, archived: { ...next.archived, cards: [updatedFirst] } };
-    expect(holdRevealingTitles(held, removed, new Set([target.id]))).toBe(removed);
-  });
 });
-
-afterEach(() => resetBoardSessions());
 
 describe("board params", () => {
   it("restores edits after a reload of the same route, but applies a different deep link", () => {
@@ -310,7 +207,7 @@ describe("board params", () => {
 
   it("drops what an earlier version carried that no longer decodes", async () => {
     const carry = new Map([["h1", { session: { params: { q: 3 }, lane: "backlog", collapsed: ["done", "nope", 7] } }]]);
-    (globalThis as Record<string, unknown>).__betterPaseoTasksCarry = carry;
+    (globalThis as Record<string, unknown>).__onlyTheBoardTasksCarry = carry;
     vi.resetModules();
     const fresh = await import("../../client/tasks/board/params");
     expect(fresh.lastBoardParams("h1")).toBe(fresh.EMPTY_PARAMS);
@@ -1018,7 +915,6 @@ describe("tasks language", () => {
     delete (globalThis as { localStorage?: unknown }).localStorage;
     delete (globalThis as { __rnMockOS?: string }).__rnMockOS;
     resetTasksLanguage();
-    resetEnhancerPreferences();
   });
 
   it("maps the host's language setting to zh or en", () => {
@@ -1048,12 +944,11 @@ describe("tasks language", () => {
     expect(resolveTasksLanguage()).toBe("en");
   });
 
-  it("falls back to the locale on unreadable settings, and an explicit preference wins", () => {
+  it("falls back to the locale on unreadable settings and follows the next valid host value", () => {
     hostSettings("{not json");
     expect(resolveTasksLanguage()).toBe(hostLanguage(undefined));
     hostSettings(JSON.stringify({ language: "zh-CN" }));
-    updateEnhancerPreferences({ language: "en" });
-    expect(resolveTasksLanguage()).toBe("en");
+    expect(resolveTasksLanguage()).toBe("zh");
   });
 
   it("names the board 任务 in Chinese", () => {

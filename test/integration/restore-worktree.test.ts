@@ -8,13 +8,13 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createTaskAvailability } from "../../server/tasks/availability";
 import type { HostDaemon } from "../../server/tasks/provider-subagents";
 import { registerTasksServer, type HostDaemonAccess } from "../../server/tasks/register";
-import { titleGenerationSettingsSchema } from "../../shared/title-generation";
+import { tasksSettingsSchema } from "../../shared/tasks-settings";
 import { cleanCliEnv, connect, createPrivateDaemon, freePort, installDirectoryPlugin, paseoBin, type Connection, type PrivateDaemon } from "./helpers/real-daemon";
 
 type Handler = (input: unknown, context: { paseo: PaseoApi }) => Promise<unknown>;
 
 const settings = {
-  read: async () => ({ status: "ready" as const, revision: "1", values: titleGenerationSettingsSchema.parse({}) }),
+  read: async () => ({ status: "ready" as const, revision: "1", values: tasksSettingsSchema.parse({}) }),
   subscribe: () => () => {},
 };
 
@@ -76,7 +76,7 @@ describe.skipIf(!paseoBin())("worktree unarchive with a private daemon", () => {
 
     await daemon.start();
     await installDirectoryPlugin(daemon, path.resolve(__dirname, "lane-provider"), "bp-lanes");
-    connection = await connect(daemon.host, "better-paseo-integration-restore-worktree");
+    connection = await connect(daemon.host, "only-the-board-integration-restore-worktree");
   }, 600_000);
 
   afterAll(async () => {
@@ -100,8 +100,8 @@ describe.skipIf(!paseoBin())("worktree unarchive with a private daemon", () => {
       cwd: repo,
       env: cleanCliEnv({ GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: path.join(daemon.home, "gitconfig") }),
     };
-    execFileSync("git", ["init", "-b", "main"], gitOptions);
-    execFileSync("git", ["-c", "user.name=Integration Test", "-c", "user.email=integration@example.invalid", "commit", "--allow-empty", "-m", "Initial commit"], gitOptions);
+    // A worktree needs an existing commit. Reuse the checkout's history in the temporary repo.
+    execFileSync("git", ["clone", "--quiet", "--no-hardlinks", path.resolve(__dirname, "../.."), "."], gitOptions);
 
     const created = await connection.daemon.createPaseoWorktree({ cwd: repo, worktreeSlug: "restore-task" });
     expect(created.error).toBeNull();
@@ -126,8 +126,8 @@ describe.skipIf(!paseoBin())("worktree unarchive with a private daemon", () => {
     expect((await connection.daemon.fetchAgent({ agentId }))?.agent.archivedAt).toBeTruthy();
 
     // The SDK types recovery actions as strings. Use the same host interface as connectHostDaemon.
-    const connectPrivate = async () => (await connect(daemon.host, "better-paseo-integration-restore-request")).daemon as unknown as HostDaemon;
-    const read = createTaskAvailability(settings, () => true, async () => true, connectPrivate);
+    const connectPrivate = async () => (await connect(daemon.host, "only-the-board-integration-restore-request")).daemon as unknown as HostDaemon;
+    const read = createTaskAvailability(() => true, async () => true, connectPrivate);
     const availability = (await read(connection.api, [agentId])).entries[0]!.availability;
     expect(availability.blocked.unarchive).toBeUndefined();
     expect(availability.issue).toBeNull();

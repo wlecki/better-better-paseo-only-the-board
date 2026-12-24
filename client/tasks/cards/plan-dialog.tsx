@@ -1,17 +1,12 @@
-import { pluginRoot } from "../../components/focus-ring";
 import { SHEET_EDGE } from "../../ui/tokens/sheet";
-import React from "react";
 import { Platform, Pressable, View, type GestureResponderEvent } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, Modal } from "@getpaseo/plugin/client/ui";
-import { MarkdownView } from "../../components/markdown/markdown-view";
-import { useThemeTokens } from "../../components/theme-tokens";
-import { useEnhancerPreferences } from "../../preferences";
-import { HoverPreviewContext } from "../../ui/hover-preview";
+import { selectionColorProps, pluginRoot } from "../../components/text-selection";
 import { useHover } from "../../ui/use-hover";
 import { hoverFill } from "../hover-fill";
 import type { TasksLanguage } from "../i18n";
-import { TaskText as Text, HOST_FONT as F, useTasksFontAdjustment } from "../typography";
+import { TaskText as Text, HOST_FONT as F, HOST_LINE } from "../typography";
 import { cardStrings } from "./strings";
 import type { TaskTokens } from "./tokens";
 
@@ -51,10 +46,6 @@ export function PlanViewButton(props: {
   );
 }
 
-/**
- * The whole plan, drawn as Markdown in the host's dialog. The dialog is named
- * "Plan": the plan's own first heading, its title, opens the text.
- */
 export function TaskPlanDialog(props: {
   text: string;
   theme: PluginTheme;
@@ -62,17 +53,11 @@ export function TaskPlanDialog(props: {
   touch?: boolean;
   onClose(): void;
 }) {
-  const preferences = useEnhancerPreferences();
-  const prose = useThemeTokens(props.theme, preferences);
-  const adjustment = useTasksFontAdjustment();
-  const size = Math.round(prose.typography.content.size * adjustment);
   return (
     <Modal title={cardStrings(props.language).planRequest} open onOpenChange={(open) => { if (!open) props.onClose(); }}>
       <Modal.Content contentContainerStyle={props.touch ? { paddingHorizontal: SHEET_EDGE } : undefined}>
         <View {...pluginRoot} testID="task-plan-dialog">
-          <HoverPreviewContext.Provider value>
-            <MarkdownView text={props.text} tokens={prose} variant={preferences.markdownVariant} compact={props.touch === true} size={size} />
-          </HoverPreviewContext.Provider>
+          <Text selectable {...selectionColorProps()} style={{ fontSize: F.base, lineHeight: HOST_LINE.base, color: props.theme.colors.foreground }}>{props.text}</Text>
         </View>
       </Modal.Content>
     </Modal>

@@ -2,7 +2,6 @@ import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { Platform } from "react-native";
 import { settingsRpc } from "@getpaseo/plugin";
 import { TASKS_SETTINGS, tasksSettingsSchema } from "../../shared/tasks-settings";
-import { subscribeEnhancerPreferences } from "../preferences";
 import {
   setTasksBoardOpener,
   setTasksEnabled,
@@ -16,7 +15,7 @@ import { BOARD_STRINGS } from "./board/strings";
 import { registerBoardNavigation } from "./board/navigation-shortcuts";
 import { subscribeHostLanguage } from "../i18n/host-language";
 import { onTasksLanguageChange, resolveTasksLanguage } from "./i18n";
-import { SETTINGS_SCREEN_ID, setSettingsTab } from "../settings-tab";
+import { SETTINGS_SCREEN_ID } from "../settings-tab";
 import {
   TasksBoardScreen,
   TasksSidebarEntry,
@@ -27,7 +26,6 @@ import {
   setChunkClient,
   subscribeChunk,
 } from "./chunk/load";
-import { loadMark } from "../debug/load-marks";
 import { deviceTasksStore } from "./device-preferences";
 import { deviceBoardPreferences } from "./device-store";
 import { bindTasksShortcut, setHostShortcuts, usesHostShortcut } from "./open-shortcut";
@@ -40,16 +38,7 @@ const KEYWORDS = ["tasks", "board", "kanban", "agents", "看板", "任务"];
 /** The board with the filters it was last shown with. */
 const boardRoute = () => ({ screenId: TASKS_SCREEN_ID, params: encodeBoardParams(lastBoardParams()) });
 
-/**
- * Registers the Tasks board. The board can be turned off (`enabled` in its
- * settings, edited on the Tasks half of Better Paseo's settings page,
- * `settings-screen.ts`). Always registered: the board screen, which mounts
- * only when open and then says the board is off; the only work while off is
- * one settings read at startup. Turning the board on registers the sidebar
- * entry and the Command Center item; turning it off calls their cleanups, so
- * nothing of the board stays mounted. Titles follow the host's language: the
- * screen's in place, the others by registering again. Returns the cleanup.
- */
+// Keep the screen registered so a saved route still offers a way to turn the board on.
 export function contributeTasks(client: PluginClientContext): () => void {
   let live = true;
   // The board's code comes in a chunk (`chunk/entry.ts`): here at once in a
@@ -135,9 +124,7 @@ export function contributeTasks(client: PluginClientContext): () => void {
     Component: TasksBoardScreen,
     safeAreaBottom: false,
   });
-  // The off board's "Open settings" lands on the Tasks half of the page.
   setTasksSettingsOpener(() => {
-    setSettingsTab("tasks");
     client.openSettings(SETTINGS_SCREEN_ID);
   });
   // The settings page's "Open board", once the switch is on.
@@ -146,10 +133,8 @@ export function contributeTasks(client: PluginClientContext): () => void {
   const applyEnabled = () => {
     const on = live && tasksEnabled() === true;
     if (on && !removeBoard) {
-      loadMark("tasks.enabled");
       removeBoard = registerBoard();
-      // The sidebar row's counts draw with the chunk; it is fetched once
-      // startup has settled, so it stays off the first chat rows.
+      // Warm the board after startup so opening it can reuse the code.
       requestChunkLater();
     } else if (!on && removeBoard) {
       removeBoard();
@@ -170,7 +155,6 @@ export function contributeTasks(client: PluginClientContext): () => void {
   };
   const unsubscribeEnabled = subscribeTasksEnabled(applyEnabled);
   const unsubscribeLanguage = onTasksLanguageChange(relabel);
-  const unsubscribePreferences = subscribeEnhancerPreferences(relabel);
   // On iOS and Android the host's language arrives from AsyncStorage after
   // this first look, with or without a Tasks component mounted.
   const unsubscribeHostLanguage = subscribeHostLanguage(relabel);
@@ -201,7 +185,6 @@ export function contributeTasks(client: PluginClientContext): () => void {
     live = false;
     unsubscribeEnabled();
     unsubscribeLanguage();
-    unsubscribePreferences();
     unsubscribeHostLanguage();
     removeBoard?.();
     setHostShortcuts(false);

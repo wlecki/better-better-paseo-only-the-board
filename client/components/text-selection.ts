@@ -1,31 +1,13 @@
-import { Platform, type TextProps } from "react-native";
+import { Platform, type TextProps, type ViewProps } from "react-native";
 
-/**
- * Selected text takes the theme's `textSelection` everywhere the plugin draws
- * text. Each platform paints it its own way:
- *
- * - Web: one page rule, `::selection` under every plugin root (`data-bcroot`)
- *   and every selectable surface (`data-bcselection`, which covers previews
- *   that portal out of a root). The selection bar's shadow root sets its own.
- * - Android: a selectable `Text` paints its range in `selectionColor`; with
- *   none it uses the host app's highlight. Every outermost selectable `Text`
- *   spreads `selectionColorProps()` (guarded by `text-selection-props.test.ts`);
- *   `ProseText` and `SelectableText` add it themselves.
- * - iOS: native Markdown takes the opaque accent as its tint
- *   (`textSelectionTint`). A plain selectable `Text` there offers one Copy and
- *   draws no range, and `RNUITextView` has no colour prop.
- */
+// Keep selection styling inside board surfaces, including menus rendered in portals.
+export const pluginRoot = { dataSet: { otbroot: "" } } as unknown as ViewProps;
 
-const STYLE_ELEMENT_ID = "better-paseo-text-selection";
-
-/**
- * The fill the theme last resolved. Set while the tokens are built
- * (`useThemeTokens`), so a theme change re-renders the text that reads it.
- */
+const STYLE_ELEMENT_ID = "only-the-board-text-selection";
 let current: string | undefined;
 
 export function textSelectionRule(fill: string): string {
-  return `[data-bcroot] ::selection, [data-bcselection] ::selection { background-color: ${fill}; }`;
+  return `[data-otbroot] ::selection { background-color: ${fill}; }`;
 }
 
 /** Records the theme's fill, and on web rewrites the page rule when it changes. */

@@ -8,6 +8,11 @@ import "./helpers/quiet-renderer";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const device = vi.hoisted(() => ({ tablet: false }));
+vi.mock("@getpaseo/plugin/client", async (original) => ({
+  ...await original<object>(),
+  useWorkspaceLayout: (_id: string, select: (layout: { tabs: never[] }) => boolean) => select({ tabs: [] }),
+}));
+
 vi.mock("react-native", async () => {
   const rn = await import("./helpers/rn-mock");
   return { ...rn, Platform: { ...rn.Platform, get OS() { return rn.Platform.OS; }, get isPad() { return device.tablet; } } };

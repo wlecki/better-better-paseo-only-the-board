@@ -13,14 +13,14 @@ import {
 } from "../../shared/tasks-settings";
 
 describe("tasks settings", () => {
-  it("defaults to the spec's values", () => {
+  it("enables the board with sidebar counts hidden by default", () => {
     expect(DEFAULT_TASKS_SETTINGS).toEqual({
       enabled: true,
       density: "standard",
       card: { ...CARD_PRESETS.standard.fields, labelLimit: "2" },
       mobile: { compactCards: false },
       board: { doneWindow: "7d", hideSubtasks: false, laneWidth: "default", showArchived: true, showEmptyGroups: true },
-      sidebar: { count: "all" },
+      sidebar: { count: "none" },
     });
   });
 
@@ -55,9 +55,15 @@ describe("tasks settings", () => {
     expect(applyDensity({ ...DEFAULT_TASKS_SETTINGS, enabled: false }, "minimal").enabled).toBe(false);
   });
 
-  it("reads the old two-count sidebar choice as the three counts", () => {
-    expect(tasksSettingsSchema.parse({ sidebar: { count: "running-and-input" } }).sidebar.count).toBe("all");
+  it("hides counts when the sidebar choice is missing or invalid and keeps explicit counts", () => {
+    expect(tasksSettingsSchema.parse({ sidebar: {} }).sidebar.count).toBe("none");
+    expect(tasksSettingsSchema.parse({ sidebar: { count: "unknown" } }).sidebar.count).toBe("none");
+    expect(tasksSettingsSchema.parse({ sidebar: { count: "all" } }).sidebar.count).toBe("all");
     expect(tasksSettingsSchema.parse({ sidebar: { count: "input-only" } }).sidebar.count).toBe("input-only");
+  });
+
+  it("uses the hidden default for the obsolete two-count sidebar choice", () => {
+    expect(tasksSettingsSchema.parse({ sidebar: { count: "running-and-input" } }).sidebar.count).toBe("none");
   });
 
   it("degrades one bad value without losing the rest", () => {

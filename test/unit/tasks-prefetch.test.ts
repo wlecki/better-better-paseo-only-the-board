@@ -52,7 +52,7 @@ const host = vi.hoisted(() => ({
 }));
 vi.mock("@getpaseo/plugin/client", () => ({
   usePaseo: () => host.paseo,
-  useRpc: (contract: { name: string }) => (input: { agentIds?: string[] }) => Promise.resolve(contract.name === "tasks.availability" ? { entries: input.agentIds!.map((agentId) => ({ agentId, availability: { issue: null, blocked: {} } })) } : contract.name === "settings.agent-updates" ? { state: "idle", entries: [], error: null } : { stop: false }),
+  useRpc: (contract: { name: string }) => (input: { agentIds?: string[] }) => Promise.resolve(contract.name === "tasks.availability" ? { entries: input.agentIds!.map((agentId) => ({ agentId, availability: { issue: null, blocked: {} } })) } : { stop: false }),
   useSettings: () => (host.settings ? { status: "ready", values: host.settings, revision: "1", saving: false, saveError: null } : { status: "loading" }),
 }));
 
@@ -76,7 +76,7 @@ const theme = {
   },
 } as never;
 const hostProps = { theme, openScreen: vi.fn(), host: { id: "host-1", label: "Local" }, layout: { compact: false, platform: "web" as const } };
-/** The status, waiting and attention lists and the workspaces the sidebar's default counts keep: the only ones with the board closed. */
+/** Status, waiting, attention and workspace subscriptions with all counts enabled. */
 const COUNTS_ONLY = 4;
 /** Status, waiting, attention and done agent lists, workspaces, projects. */
 const BOARD_OPEN = 6;
@@ -168,7 +168,7 @@ beforeEach(() => {
     placements: { a1: makePlacement(agent), a2: makePlacement(unread) },
   });
   host.paseo = fake.paseo;
-  host.settings = { ...DEFAULT_TASKS_SETTINGS, enabled: true };
+  host.settings = { ...DEFAULT_TASKS_SETTINGS, enabled: true, sidebar: { count: "all" } };
 });
 
 afterEach(async () => {
@@ -253,7 +253,8 @@ describe("Tasks board prefetch", () => {
     expect(fake.calls.length).toBe(warmed + 1);
   });
 
-  it("keeps the board's data 30 s after it closes, then releases it", async () => {
+  it.each([["none", 0], ["all", COUNTS_ONLY]] as const)("releases board subscriptions after 30 s with counts set to %s", async (count, remaining) => {
+    host.settings = { ...DEFAULT_TASKS_SETTINGS, enabled: true, sidebar: { count } };
     await mountSidebar();
     await openBoard();
     await closeBoard();
@@ -261,7 +262,7 @@ describe("Tasks board prefetch", () => {
     await advance(BOARD_LINGER_MS - 1);
     expect(fake.openSubscriptions()).toBe(BOARD_OPEN);
     await advance(1);
-    expect(fake.openSubscriptions()).toBe(COUNTS_ONLY);
+    expect(fake.openSubscriptions()).toBe(remaining);
   });
 
   it("a board reopened within the grace period keeps its subscriptions and shares their history scan", async () => {
@@ -281,9 +282,11 @@ describe("Tasks board prefetch", () => {
     expect(fake.openSubscriptions()).toBe(COUNTS_ONLY);
   });
 
-  it("warms without counts too, and closes everything once the grace runs out", async () => {
-    host.settings = { ...DEFAULT_TASKS_SETTINGS, enabled: true, sidebar: { count: "none" } };
+  it("keeps the default shortcut idle, warms on intent and releases every subscription afterward", async () => {
+    host.settings = { ...STOCK_SETTINGS };
     await mountSidebar();
+    await advance(60_000);
+    expect(fake.openSubscriptions()).toBe(0);
     expect(fake.calls).toEqual([]);
     await hover();
     expect(fake.openSubscriptions()).toBe(BOARD_OPEN);

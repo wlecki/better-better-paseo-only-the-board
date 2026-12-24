@@ -5,11 +5,6 @@ export interface UploadedImageRef {
   size: number;
 }
 
-export interface UploadImage extends UploadedImageRef {
-  start: number;
-  end: number;
-}
-
 const formats: Record<string, string> = { png: "png", jpg: "jpeg", jpeg: "jpeg", gif: "gif", webp: "webp" };
 const UPLOAD_PATH = /^\/[^\r\n]*?\/uploads\/upload_[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}\/([^/\\\r\n]+?\.(png|jpe?g|gif|webp))$/i;
 
@@ -21,20 +16,6 @@ function validUploadImage(path: string, name: string, mime: string, size: number
   const [, base, ext] = match;
   if (base !== name || mime.toLowerCase() !== "image/" + formats[ext!.toLowerCase()]) return null;
   return { name, path, mime: mime.toLowerCase(), size };
-}
-
-// Paseo emits four lines. Bridges can prefix a label and flatten the fields.
-export function uploadImages(text: string): UploadImage[] {
-  if (!text.includes("Uploaded file:")) return [];
-  const images: UploadImage[] = [];
-  const record = /^[ \t]*(?:\[\u56fe\u7247[ \t]*\d+\]\s*)?Uploaded file:[ \t]*([^/\\\r\n]+?\.(png|jpe?g|gif|webp))\s+Path:[ \t]*(\/[^\r\n]*?\/uploads\/upload_[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}\/\1)\s+MIME:[ \t]*(image\/(?:png|jpeg|gif|webp))\s+Size:[ \t]*(\d+) bytes[ \t]*$/gim;
-  for (const match of text.matchAll(record)) {
-    const [raw, name, , path, mime, size] = match;
-    const valid = validUploadImage(path!, name!, mime!, Number(size));
-    if (!valid) continue;
-    images.push({ ...valid, start: match.index, end: match.index + raw.length });
-  }
-  return images;
 }
 
 /**

@@ -7,7 +7,7 @@ import "./helpers/quiet-renderer";
 vi.mock("react-native", async () => import("./helpers/rn-mock"));
 const hover = vi.hoisted(() => new Map<string, () => void>());
 const contextMenus = vi.hoisted(() => new Map<string, (point: { x: number; y: number }) => void>());
-const actions = vi.hoisted(() => ({ copy: vi.fn(), reveal: vi.fn(async () => ({ error: null })) }));
+const copy = vi.hoisted(() => vi.fn());
 vi.mock("../../client/web", async (original) => ({
   ...await original<object>(),
   bindContextMenu: (node: { props: { testID?: string } } | null, open: (point: { x: number; y: number }) => void) => {
@@ -22,11 +22,11 @@ vi.mock("../../client/web", async (original) => ({
   },
 }));
 vi.mock("@getpaseo/plugin/client", () => ({
-  useRpc: () => actions.reveal,
+  useRpc: () => vi.fn(),
   usePaseo: () => ({}),
   useSettings: () => ({ status: "loading" }),
 }));
-// Node has no matchMedia, which reads as touch and hides Open folder; these are mouse sidebars.
+// Exercise the desktop hover controls even when Node has no matchMedia.
 vi.mock("../../client/ui/use-input-capabilities", async (original) => ({
   ...await original<object>(),
   useInputCapabilities: () => ({ hover: true, touch: false, compact: false, native: false }),
@@ -37,11 +37,10 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
     Icon: (props: Record<string, unknown>) => React.createElement("Icon", props),
     TextInput: rn.TextInput,
     ScrollView: rn.ScrollView,
-    copyText: actions.copy,
+    copyText: copy,
     useToast: () => ({ show() {}, error() {} }),
   };
 });
-vi.mock("../../client/components/markdown/markdown-view", () => ({ MarkdownView: () => null }));
 vi.mock("../../client/tasks/data/first-prompt", () => ({ useFirstPrompt: () => null }));
 vi.mock("../../client/tasks/data/last-message", () => ({ useLastMessage: () => ({ prompt: { state: "idle" }, load() {} }), lastMessageVersion: () => "", useLiveReplyCount: () => 0 }));
 vi.mock("../../client/tasks/data/last-human-message", () => ({ useLastHumanMessage: () => ({ prompt: { state: "idle" }, load() {} }), lastHumanMessageVersion: () => "" }));
@@ -63,7 +62,6 @@ import { cardStrings } from "../../client/tasks/cards/strings";
 import { taskTokens } from "../../client/tasks/cards/tokens";
 import { LANE_ORDER } from "../../client/tasks/model";
 import { previewSampleCards } from "../../client/tasks/sample-cards";
-import { createTitleUpdateControl } from "../../client/tasks/actions/title-update";
 
 const NOW = Date.parse("2026-10-20T09:00:00Z");
 const THEME = { colors: {
@@ -184,84 +182,18 @@ describe("sidebar action tips", () => {
     expect(setParams).toHaveBeenCalledOnce();
     expect(setParams.mock.calls[0]![0]({ ...EMPTY_PARAMS, query: "test", hideSubtasks: true })).toEqual({ ...EMPTY_PARAMS, hideSubtasks: false });
   });
-  it("restarts the countdown if a hovered undo button is unmounted", async () => {
-    vi.useFakeTimers();
-    const child = details("en").card.children[0]!;
-    const titleUpdates = createTitleUpdateControl(async () => ({ state: "done", title: child.title, previousTitle: "Previous" }), undefined, async () => ({ ok: true, error: null }));
-    const root = await render(<TaskDetailCards {...details("en", "sample-running", { titleUpdates })} />);
-    await act(async () => { titleUpdates.start(child.id); await vi.advanceTimersByTimeAsync(0); });
-    const button = host(root, `task-title-undo-${child.id}`);
-    await act(async () => button.props.onHoverIn());
-    await act(async () => renderer!.unmount());
-    renderer = undefined;
-    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
-    expect(titleUpdates.undoState(child.id)).toBeNull();
-  });
-  it("shares the undo button across detail titles and subtask rows", async () => {
-    vi.useFakeTimers();
-    const restore = vi.fn(async () => ({ ok: true, error: null }));
-    const titleUpdates = createTitleUpdateControl(async () => ({ state: "done", title: "New title", previousTitle: "Previous title" }), undefined, restore);
-    const props = details("en", "sample-running", { titleUpdates });
+  it("shows renamed tasks and subtasks without losing the open action", async () => {
+    const props = details("en");
     const child = props.card.children[0]!;
-    const subject = { ...props.card, id: child.id, title: child.title, children: [] };
-    const root = await render(<><TaskDetailCards {...props} /><TaskDetailCards {...props} card={subject} /></>);
-    await act(async () => { titleUpdates.start(child.id); await vi.advanceTimersByTimeAsync(0); });
-    for (let i = 0; i < 40; i++) await act(async () => { await vi.advanceTimersByTimeAsync(30); });
-    const buttons = root.findAll((node) => typeof node.type === "string" && node.props.testID === `task-title-undo-${child.id}`);
-    expect(buttons).toHaveLength(2);
-    expect(buttons.every((node) => tip(node) === cardStrings("en").undoTitle && !node.props.disabled)).toBe(true);
-    expect(buttons.map((node) => StyleSheet.flatten(node.props.style).backgroundColor)).toEqual(["transparent", "transparent"]);
+    const root = await render(<TaskDetailCards {...props} />);
+    const card = { ...props.card, title: "Check the plan", children: [{ ...child, title: "Review the changes" }] };
+    await act(async () => renderer!.update(<TaskDetailCards {...props} card={card} />));
+    expect(host(root, "detail-title").children.join("")).toBe(card.title);
+    expect(host(root, `detail-subtask-title-${child.id}`).children.join("")).toBe("Review the changes");
     await act(async () => hover.get(`detail-subtask-${child.id}`)!());
-    await act(async () => buttons[0]!.props.onHoverIn());
-    expect(StyleSheet.flatten(buttons[0]!.props.style).backgroundColor).not.toBe("transparent");
-    expect(StyleSheet.flatten(buttons[0]!.props.style).backgroundColor).not.toBe(StyleSheet.flatten(host(root, `detail-subtask-${child.id}`).props.style).backgroundColor);
-    expect(StyleSheet.flatten(buttons[1]!.props.style).backgroundColor).toBe("transparent");
-    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
-    expect(titleUpdates.undoState(child.id)?.ready).toBe(true);
-    await act(async () => buttons[0]!.props.onHoverOut());
-    expect(StyleSheet.flatten(buttons[0]!.props.style).backgroundColor).toBe("transparent");
-    const stopPropagation = vi.fn();
-    await act(async () => buttons[0]!.props.onPress({ stopPropagation }));
-    expect(stopPropagation).toHaveBeenCalledOnce();
-    expect(restore).toHaveBeenCalledExactlyOnceWith({ agentId: child.id, title: "New title", previousTitle: "Previous title" });
-    expect(titleUpdates.undoState(child.id)).toBeNull();
+    expect(tip(host(root, `detail-subtask-open-${child.id}`))).toBe(props.strings.openTab);
   });
-  it("shows the subtask title shimmer while its title is generated and revealed", async () => {
-    vi.useFakeTimers();
-    let resolve!: (value: { state: "done"; title: string }) => void;
-    const titleUpdates = createTitleUpdateControl(() => new Promise((done) => { resolve = done; }));
-    const props = details("en", "sample-running", { titleUpdates });
-    const child = props.card.children[0]!;
-    const root = await render(<TaskDetailCards {...props} />);
-    await act(async () => titleUpdates.start(child.id));
-    const row = () => host(root, `detail-subtask-${child.id}`);
-    expect(host(row(), "task-title-update-shimmer").props.accessibilityState.busy).toBe(true);
-    await act(async () => resolve({ state: "done", title: "A newly generated title" }));
-    expect(host(row(), "task-title-update-shimmer")).toBeTruthy();
-    for (let i = 0; i < 40; i++) await act(async () => { await vi.advanceTimersByTimeAsync(30); });
-    expect(row().findAll((node) => node.props.testID === "task-title-update-shimmer")).toHaveLength(0);
-    expect(host(row(), `detail-subtask-title-${child.id}`).findAll((node) => typeof node.type === "string" && node.children.includes("A newly generated title"))).toHaveLength(1);
-  });
-  it("streams the selected title under the shimmer until the final title is revealed", async () => {
-    vi.useFakeTimers();
-    let finish!: (value: { state: "done"; title: string }) => void;
-    const titleUpdates = createTitleUpdateControl(({ action }) => action === "start"
-      ? Promise.resolve({ state: "running", text: "Generated title" })
-      : new Promise((resolve) => { finish = resolve; }));
-    const props = details("en", "sample-running", { titleUpdates });
-    const root = await render(<TaskDetailCards {...props} />);
-    await act(async () => { titleUpdates.start(props.card.id); await vi.advanceTimersByTimeAsync(0); });
-    expect(host(root, "task-title-update-shimmer").props.accessibilityState.busy).toBe(true);
-    await act(async () => { await vi.advanceTimersByTimeAsync(30); });
-    const partial = host(host(root, "task-title-update-shimmer"), "task-card-title").children.join("");
-    expect(partial.length).toBeGreaterThan(0);
-    expect(partial.length).toBeLessThan("Generated title".length);
-    await act(async () => { await vi.advanceTimersByTimeAsync(970); finish({ state: "done", title: "Generated title extended" }); });
-    expect(host(root, "task-title-update-shimmer")).toBeTruthy();
-    for (let i = 0; i < 40; i++) await act(async () => { await vi.advanceTimersByTimeAsync(30); });
-    expect(root.findAll((node) => node.props.testID === "task-title-update-shimmer")).toHaveLength(0);
-    expect(host(root, "detail-title").children.join("")).toBe("Generated title extended");
-  });
+
   it("opens the selected subtask's card menu without navigating", async () => {
     const cards = previewSampleCards(NOW);
     const parent = cards.find((card) => card.id === "sample-running")!;
@@ -384,21 +316,21 @@ describe("sidebar action tips", () => {
     }
   });
 
-  it.each(["zh", "en"] as const)("keeps the directory row, open-folder button and copy button distinct in %s", async (language) => {
+  it.each(["zh", "en"] as const)("offers only Copy path on the directory row in %s", async (language) => {
     const root = await render(<TaskDetailCards {...details(language)} />);
     const words = cardStrings(language).details;
     await act(async () => hover.get("detail-cwd")!());
     const row = host(root, "detail-cwd");
     expect(tip(row)).toBe(words.copyPath);
-    for (const label of [words.openFolder, words.copyPath]) {
-      const button = row.find((node) => typeof node.type === "string" && node.props.accessibilityLabel === label);
-      expect(button.props.dataSet.bctip).toBe(label);
-      const stopPropagation = vi.fn();
-      await act(async () => button.props.onPress({ stopPropagation }));
-      expect(stopPropagation).toHaveBeenCalledOnce();
-    }
-    expect(actions.reveal).toHaveBeenCalledExactlyOnceWith({ cwd: details(language).card.location.cwd, path: details(language).card.location.cwd });
-    expect(actions.copy).toHaveBeenCalledExactlyOnceWith(details(language).card.location.cwd);
+    const buttons = row.findAll((node) => typeof node.type === "string" && node !== row && typeof node.props.onPress === "function");
+    expect(buttons).toHaveLength(1);
+    const button = buttons[0]!;
+    expect(button.props.accessibilityLabel).toBe(words.copyPath);
+    expect(button.props.dataSet.bctip).toBe(words.copyPath);
+    const stopPropagation = vi.fn();
+    await act(async () => button.props.onPress({ stopPropagation }));
+    expect(stopPropagation).toHaveBeenCalledOnce();
+    expect(copy).toHaveBeenCalledExactlyOnceWith(details(language).card.location.cwd);
     expect(tip(host(root, "detail-pr"))).toBe(words.openLink);
     expect(host(root, "detail-place").props.dataSet).toBeUndefined();
   });
@@ -451,11 +383,13 @@ describe("sidebar action tips", () => {
     expect(tip(host(root, "detail-subtasks-more"))).toBe(words.details.subtasksShowAll(12));
     await act(async () => host(root, "detail-subtasks-more").props.onPress());
     expect(tip(host(root, "detail-subtasks-more"))).toBe(words.showFewer);
-    const limit = host(root, "detail-prompt-text").props.style.maxHeight;
-    await act(async () => host(root, "detail-prompt-measure").props.onLayout({ nativeEvent: { layout: { height: limit * 1.1 } } }));
-    expect(tip(host(root, "detail-prompt-more"))).toBe(words.details.showAll());
-    await act(async () => host(root, "detail-prompt-more").props.onPress());
-    expect(tip(host(root, "detail-prompt-more"))).toBe(words.details.showLess);
+    const prompt = host(root, "detail-prompt-text");
+    expect(prompt.props.selectable).toBe(true);
+    expect(prompt.children.join("")).toBe("Prompt\n".repeat(11));
+    const heading = () => host(root, "detail-prompt-heading");
+    expect(tip(heading())).toBe(words.details.collapse(words.details.prompt));
+    await act(async () => heading().props.onPress());
+    expect(tip(heading())).toBe(words.details.expand(words.details.prompt));
     await act(async () => renderer!.update(<TaskDetailCards {...props} stop={{ phase: "confirming", onPress() {} }} />));
     expect(tip(host(root, "detail-stop"))).toBe(words.confirmStop);
   });
@@ -469,7 +403,7 @@ describe("sidebar action tips", () => {
       tasks: { lanes, ready: true, workspaces: [], providers: [{ id: "claude", label: "Claude" }], labels: [], requestProjectIcon() {} },
       setParams: vi.fn(), callbacks: {}, cardById: () => undefined,
     } as unknown as BoardController;
-    const root = await render(<DetailsSidebar board={board} theme={THEME} selection={{ id: null, tab: "messages", back: [] }} dispatch={() => {}} onLane={() => {}} onReveal={() => {}} touch={false} />);
+    const root = await render(<DetailsSidebar board={board} theme={THEME} selection={{ id: null, tab: "messages", back: [] }} dispatch={() => {}} onLane={() => {}} onReveal={() => {}} touch={false} stats />);
     expectActionTips(root);
     for (const id of LANE_ORDER) expect(tip(host(root, `sidebar-stat-${id}`))).toBe(BOARD_STRINGS[language].lanes[id]);
     const tabs = root.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "tab");

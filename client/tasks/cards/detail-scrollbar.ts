@@ -41,6 +41,6 @@ export function outsideIndicator(active: boolean, room: number = OUTSIDE_INDICAT
  * platform's indicator elsewhere, kept off the card's rounded bottom corners.
  */
 export function detailScrollProps(kind: DetailScrollbarKind): ScrollViewProps {
-  if (Platform.OS === "web") return { showsVerticalScrollIndicator: true, dataSet: { bcdetails: kind } } as ScrollViewProps;
+  if (Platform.OS === "web") return { showsVerticalScrollIndicator: true, dataSet: { otbdetails: kind } } as ScrollViewProps;
   return { showsVerticalScrollIndicator: true, scrollIndicatorInsets: kind === "inset" || kind === "visible" ? { bottom: 8 } : undefined };
 }

@@ -18,7 +18,7 @@ import { CARD_RADIUS } from "../../ui/tokens/card";
 import type { PermissionButton, StopPhase } from "../actions";
 import { activeStopChildren } from "../actions/stop-targets";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
-import { archivable, archiveOnHost, hostKeyOf, opensInPaseo, openOnHost, pressOnHost, revealOnHost, taskKey, openParent, parentOpensInPaseo, remoteCard, remoteUnarchiveBlocked, turnRunning, type StatusKind, type TaskCard, type TaskChild, type TaskHost } from "../model";
+import { archivable, archiveOnHost, hostKeyOf, opensInPaseo, openOnHost, pressOnHost, revealOnHost, taskKey, openParent, parentOpensInPaseo, remoteCard, remoteUnarchiveBlocked, turnRunning, type StatusKind, type TaskCard, type TaskHost } from "../model";
 import { cardErrorReset, contextRatio, formatCardError, tildePath } from "./format";
 import { errorAction } from "./error-action";
 import { cardStart, cardTimer, cardWaitLength, startHint, timerHint, waitedHint, waitedLabel } from "./card-time";
@@ -34,9 +34,6 @@ import { DEFAULT_HOST_BADGE } from "../board/host-badges";
 import { branchHint, hostHint } from "./pill-hints";
 import { SpinnerRing, StatusIcon, StoppedMark } from "./status-icon";
 import { UnreadIcon } from "./unread-icon";
-import { TitleLoading } from "./title-loading";
-import { TitleUndo } from "./title-undo";
-import { useRevealedTitle } from "./title-reveal";
 import type { TodoSummary } from "../data/todo-summary";
 import { scrollingTodoHeight, TodoRow } from "./todo-row";
 import { detailScrollProps } from "./detail-scrollbar";
@@ -62,7 +59,6 @@ import { TagMark } from "./tag-mark";
 import { pillTint, readableOn, taskTokens, type TaskTokens } from "./tokens";
 import { mix, mixBorder, withAlpha } from "../../components/theme-tokens";
 import { fadeGradientStyle } from "../../ui/fade-gradient";
-import { useTitleUpdateState, type TitleUpdateControl } from "../actions/title-update";
 import { AvailabilityCorner, shownIssue } from "./availability-tag";
 import { taskOperationIssue } from "../availability";
 import { CutCardSurface } from "./cut-card-surface";
@@ -74,7 +70,6 @@ import { searchBreadcrumb, searchBranch, searchLabels, searchSnippet, taskSearch
 import { highlightText, SearchHitSummary, useSearchClip } from "./search-highlight";
 
 export interface CardCallbacks {
-  titleUpdates?: TitleUpdateControl;
   onSearchPromptRetry?(card: TaskCard): void;
   /**
    * Jump to the agent's tab (`navigation.openAgent`). Absent on hosts without navigation: hide Open tab.
@@ -699,13 +694,13 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const home = remoteCard(given.card) ? undefined : localHome;
   // An archived task has no Open, here or on its subtasks: Paseo would show another tab.
   // A provider subagent's card supports Mark read, Mark unread, and plugin-side Archive/Unarchive,
-  // but has no Stop, Permission, or Title updates. Open opens its parent's tab (the board's `onOpen`).
+  // but can't stop or answer permissions. Open goes to the parent's tab.
   const opened = given.card.subagent
-    ? { ...given, onStop: undefined, onArchive: undefined, onUnarchive: undefined, onPermission: undefined, titleUpdates: undefined }
+    ? { ...given, onStop: undefined, onArchive: undefined, onUnarchive: undefined, onPermission: undefined }
     : opensInPaseo(given.card) ? given : { ...given, onOpen: undefined };
-  // Another host's task: Stop, the marks and titles go through this plugin's server, which only knows its own host.
+  // Stop and read marks go through the local server, which only knows its own tasks.
   const props = remoteCard(given.card)
-    ? { ...opened, onStop: undefined, onCancelStop: undefined, onRead: undefined, onUnread: undefined, onSubagentArchive: undefined, onSubagentUnarchive: undefined, titleUpdates: undefined }
+    ? { ...opened, onStop: undefined, onCancelStop: undefined, onRead: undefined, onUnread: undefined, onSubagentArchive: undefined, onSubagentUnarchive: undefined }
     : opened;
   const { card, fields, compact, theme } = props;
   const scale = useTasksFontScale();
@@ -718,29 +713,14 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
   const waiting = waitingHint(card, strings);
   const toast = useToast();
   const [errorDismissed, dismissError] = useErrorDismissal(card);
-  const titleUpdate = useTitleUpdateState(props.titleUpdates, card.id);
-  // The title streams in under the sweep, then holds until the rename reaches the card.
-  const streamedTitle = titleUpdate.state === "running" ? titleUpdate.text?.replace(/\s+/g, " ").trim() : undefined;
-  const shownTitle = useRevealedTitle(streamedTitle || (titleUpdate.state === "done" ? titleUpdate.title : card.title),
-    Boolean(streamedTitle) || titleUpdate.state === "done", props.animated !== false);
-  const updatingTitle = titleUpdate.state === "running" || titleUpdate.state === "done" && shownTitle !== titleUpdate.title;
-  const previousTitle = useRef(card.title);
-  useEffect(() => {
-    if (titleUpdate.state === "done" && shownTitle === titleUpdate.title) {
-      props.titleUpdates?.finishReveal(card.id);
-      if (card.title === titleUpdate.title || previousTitle.current !== card.title) props.titleUpdates?.dismiss(card.id);
-    }
-    if (titleUpdate.state === "error" && previousTitle.current !== card.title) props.titleUpdates?.dismiss(card.id);
-    previousTitle.current = card.title;
-  }, [card.title, card.id, props.titleUpdates, titleUpdate, shownTitle]);
   const m = compact ? PHONE : DESKTOP;
   const titleIconSize = Math.round(m.titleSize * scale) * fontScale;
   const iconSlot = Math.max(m.iconSlot, titleIconSize);
   const buttonHeight = compact ? COMPACT_CARD_BUTTON_HEIGHT : cardButtonHeight();
   const layout = cardLayout(card, fields, compact);
   const query = props.searchQuery ?? "";
-  const titleClip = useSearchClip(shownTitle, updatingTitle ? "" : query, 2);
-  const searchHits = useMemo(() => taskSearchHits(card, query, { ...cardLayout(card, fields, compact), path: layout.path && tildePath(card.location.cwd, home).toLowerCase().includes(query), title: !updatingTitle && titleClip.visible }, props.searchPrompt?.state === "ready" ? props.searchPrompt.text : undefined, props.searchPrompt?.field, home), [card, card.title, fields, compact, query, props.searchPrompt, updatingTitle, titleClip.visible, home]);
+  const titleClip = useSearchClip(card.title, query, 2);
+  const searchHits = useMemo(() => taskSearchHits(card, query, { ...cardLayout(card, fields, compact), path: layout.path && tildePath(card.location.cwd, home).toLowerCase().includes(query), title: titleClip.visible }, props.searchPrompt?.state === "ready" ? props.searchPrompt.text : undefined, props.searchPrompt?.field, home), [card, card.title, fields, compact, query, props.searchPrompt, titleClip.visible, home]);
   const hasHiddenHits = searchHits.some((hit) => !hit.visible);
   const minimalSummary = densityOf(fields) === "minimal" && hasHiddenHits;
   const searchPromptUnavailable = props.searchPromptUnavailable || !card.autoReadTimeline || card.closed;
@@ -1172,12 +1152,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
         />
       </View>
       {card.subagent ? <SubagentLabel language={language} tokens={tokens} testID="task-card-session-label" /> : null}
-      {updatingTitle ? <TitleLoading title={shownTitle} titleLines={props.titleLines} mutedColor={tokens.foregroundMuted}
-        // A band of light: towards the card's fill on a light theme, keeping the glyphs
-        // readable under it, and the text color on a dark one.
-        highlightColor={tokens.isDark ? tokens.foreground : mix(background, tokens.foregroundMuted, 0.45)}
-        animated={props.animated} accessibilityLabel={strings.autoTitlePending}
-        style={[text(m.titleSize, m.titleLine, tokens.foreground, "500"), WEB ? ({ overflowWrap: "anywhere" } as TextStyle) : null]} /> : <Text
+      <Text
         numberOfLines={props.titleLines === null ? undefined : props.titleLines ?? 2}
         ellipsizeMode="tail"
         style={[
@@ -1189,14 +1164,11 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
         onLayout={titleClip.onLayout}
         onTextLayout={titleClip.onTextLayout}
         testID="task-card-title"
-        {...hintProps(hint("title", () => shownTitle))}
+        {...hintProps(hint("title", () => card.title))}
       >
-        {mark(shownTitle)}
-      </Text>}
+        {mark(card.title)}
+      </Text>
       {hasMeta || ringInPill ? null : ringFor(m.titleLine)}
-      <View pointerEvents="box-none" style={{ position: "absolute", right: -6, top: 0 }}>
-        <TitleUndo agentId={card.id} control={props.titleUpdates} tokens={tokens} language={language} touch={compact || TOUCH} fadeColor={background} />
-      </View>
     </View>
   );
 
@@ -1775,7 +1747,6 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
             <SubtaskRow
               key={`${child.kind ?? "agent"}:${child.id}`}
               child={child}
-              titleUpdates={child.kind === "provider" ? undefined : props.titleUpdates}
               theme={theme}
               tokens={tokens}
               touch={compact || TOUCH}
@@ -1874,10 +1845,6 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
     <>
       {metaRow}
       {titleRow}
-      {titleUpdate.state === "error" ? <View style={{ flexDirection: "row", alignItems: "center", marginTop: 4, gap: 8 }}>
-        <Text accessibilityRole="alert" numberOfLines={3} testID="task-title-update-error" style={[text(F.sm, HOST_LINE.sm, tokens.danger), { flex: 1 }]}>{strings.autoTitleFailed(titleUpdate.error)}</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel={strings.dismissTitleError} hitSlop={8} style={{ minWidth: taskControlHeight(compact ? 44 : 28, scale), minHeight: taskControlHeight(compact ? 44 : 28, scale), alignItems: "center", justifyContent: "center" }} onPress={() => props.titleUpdates?.dismiss(card.id)}><Icon name="X" size={16} color={tokens.foregroundMuted} /></Pressable>
-      </View> : null}
     </>
   );
   const footRow = minimalSummary ? <View style={{ marginTop: m.rowGap, minHeight: footHeight, zIndex: footerZ, flexDirection: "row", alignItems: "center" }}><SearchHitSummary hits={searchHits} query={query} tokens={tokens} theme={theme} language={language} phone={compact} minimal rowHeight={footHeight} onOpenChange={setSearchOpen} promptNote={promptNote} onRetry={props.searchPrompt?.state === "error" && !props.searchPrompt.unavailable && !searchPromptUnavailable && props.onSearchPromptRetry ? () => props.onSearchPromptRetry?.(card) : undefined} />{footerContent}</View> : footer;
@@ -1981,8 +1948,6 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
           strings={strings}
           theme={theme}
           actions={{
-            autoTitle: props.titleUpdates ? () => props.titleUpdates?.start(card.id) : undefined,
-            autoTitlePending: updatingTitle,
             open: props.onOpen && ownTab ? () => openOnHost(card.id, card, props.onOpen) : undefined,
             focusHost: props.onFocusHost ? () => props.onFocusHost?.(card) : undefined,
             openParent: parentOpens ? () => openParent(card, props.onOpen) : undefined,

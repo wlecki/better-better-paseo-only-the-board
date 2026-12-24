@@ -17,19 +17,10 @@
 //    As code the host would print it back out (about a third larger); as a
 //    string it travels as is.
 // 2. `server/tasks-chunk.ts`: the Tasks board's code (`client/tasks/chunk/
-//    entry.ts`) and Better Paseo's settings page, left out of the bundle; the
+//    entry.ts`) and the board settings page, left out of the bundle; the
 //    plugin server sends it when the board, its sidebar entry or the
 //    settings page first show (`tasksChunkRpc`), and the client keeps it
 //    across reconnects (`chunk/remote.ts`).
-// 3. In Paseo's staging directory only: `server/highlight-worker-source.ts`
-//    holding the highlight worker as one script (`server/highlight-worker.ts`
-//    with Shiki, its grammars and themes), `server/highlight-dependencies.ts`
-//    replaced by a stub the server never calls once it has the worker, and
-//    `THIRD-PARTY-NOTICES.txt` with the license of every package the client
-//    bundle, the chunk and that bundle hold, plus the grammar and theme
-//    licenses in `licenses/`. Then `node_modules` goes, as does everything
-//    else the install does not read at runtime (`INSTALL_PRUNE`): the
-//    client source and the tests, docs and build tools.
 //
 // The chunk must not hold copies of modules the bundle holds (one enabled
 // store, one board session, one language), so every module both would
@@ -41,7 +32,7 @@
 // all. Sharing a name keeps its code in the bundle, which can pull in more,
 // so the two builds repeat until the shared names hold still.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -299,13 +290,8 @@ export function clientEntry(main) {
     "// passes it through as it is; see the script.",
     "declare const require: (id: string) => unknown;",
     "const bundle = { exports: {} as { default?: unknown } };",
-    // A fresh record of this load's timing marks (`client/debug/load-marks.ts`).
-    "const marks: Record<string, number> = { \"entry.start\": Date.now() };",
-    "(globalThis as Record<string, unknown>).__bcLoadMarks = marks;",
     `const factory = new Function("require", "module", "exports", ${JSON.stringify(main)});`,
-    "marks[\"entry.compiled\"] = Date.now();",
     "factory(require, bundle, bundle.exports);",
-    "marks[\"entry.evaluated\"] = Date.now();",
     // A function declaration, not `export default bundle.exports.default`: the
     // host's eager interop copies the exports before this module's body runs,
     // when only hoisted declarations hold their value.
@@ -336,181 +322,18 @@ export function isStagingRoot(root) {
   return /\/plugins\/\.staging\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(?:checkout|node_modules\/(?:@[^/]+\/)?[^/]+)(?:\/.*)?$/i.test(posix);
 }
 
-/**
- * The package a bundled file belongs to, or null for the plugin's own source.
- * Reads the real path, so a symlinked `node_modules` or a linked workspace
- * still names its package, and takes the innermost `node_modules/<name>`, so
- * a nested copy is not credited to the package that holds it.
- */
-export function packageOf(root, input) {
-  // esbuild names inputs outside the file namespace `<namespace>:<path>` (`(disabled):fs`, the
-  // chunk's `bc-tasks-shared:` registry); they hold no package code. A drive letter is a file.
-  if (/^(?![A-Za-z]:[\\/])[^/\\]*:/.test(input)) return null;
-  const file = path.resolve(root, input);
-  if (!existsSync(file)) throw new Error(`build-client: bundled input not found: ${input}`);
-  const real = realpathSync(file).split(path.sep).join("/");
-  const at = real.lastIndexOf("/node_modules/");
-  if (at < 0) {
-    const own = realpathSync(root).split(path.sep).join("/");
-    if (real === own || real.startsWith(`${own}/`)) return null;
-    throw new Error(`build-client: cannot tell which package bundled file ${input} belongs to`);
-  }
-  const match = /^((?:@[^/]+\/)?[^/]+)\//.exec(real.slice(at + "/node_modules/".length));
-  if (!match) throw new Error(`build-client: cannot tell which package bundled file ${input} belongs to`);
-  return { name: match[1], dir: real.slice(0, at + "/node_modules/".length) + match[1] };
-}
-
-/** Each third-party package among `inputs`, with its version and license text, sorted by name. */
-export function collectNotices(root, inputs) {
-  const packages = new Map();
-  for (const input of inputs) {
-    const owner = packageOf(root, input);
-    if (owner) packages.set(owner.dir, owner);
-  }
-  return [...packages.values()]
-    .sort((a, b) => a.name.localeCompare(b.name) || a.dir.localeCompare(b.dir))
-    .map(({ name, dir }) => {
-      const pkg = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8"));
-      if (pkg.name !== name) throw new Error(`build-client: ${dir} holds ${pkg.name}, not ${name}`);
-      const filename = readdirSync(dir).find((file) => /^licen[sc]e(?:[.-]|$)/i.test(file));
-      if (!filename) throw new Error(`build-client: missing license for ${name}`);
-      return `${name}@${pkg.version}\n${readFileSync(path.join(dir, filename), "utf8")}`;
-    });
-}
-
-/** The grammar and theme licenses, kept in the repository (`scripts/highlight-notices.mjs` writes them). */
-export const GRAMMAR_NOTICES = "licenses/highlight-grammars-themes.txt";
-
-/** Every `<name>.json` a notice file's `Files:` lines cover. */
-export function coveredFiles(text) {
-  const files = new Set();
-  for (const [, list] of text.matchAll(/^Files:\s+(.+)$/gm)) {
-    for (const file of list.split(",")) files.add(file.trim());
-  }
-  return files;
-}
-
-/**
- * The grammars and themes a highlighter bundle holds. Shiki's
- * `@shikijs/langs` and `@shikijs/themes` carry the data of `tm-grammars` and
- * `tm-themes`, which keep each one's upstream license; a module can hold
- * several grammars (`html` embeds `javascript` and `css`).
- */
-export async function highlightAssets(root, inputs) {
-  const grammars = new Set();
-  const themes = new Set();
-  for (const input of inputs) {
-    const match = /\/node_modules\/@shikijs\/(langs|themes)\/dist\/([^/]+)\.mjs$/.exec(`/${input.split(path.sep).join("/")}`);
-    if (!match) continue;
-    const { default: data } = await import(pathToFileURL(path.resolve(root, input)).href);
-    if (match[1] === "langs") for (const grammar of data) grammars.add(grammar.name);
-    else themes.add(data.name);
-  }
-  return { grammars: [...grammars].sort(), themes: [...themes].sort() };
-}
-
-/**
- * The highlight worker (`server/highlight-worker.ts`) as one script, with the
- * files and the grammars and themes it holds. CommonJS, because the server
- * starts it with `new Worker(code, { eval: true })`, which runs a script, not
- * a module.
- */
-export async function bundleHighlight(root = ROOT) {
-  const result = await loadEsbuild(root).build({
-    absWorkingDir: root,
-    entryPoints: ["server/highlight-worker.ts"],
-    bundle: true, platform: "node", format: "cjs", target: "es2022",
-    minify: true, write: false, metafile: true, legalComments: "inline",
-  });
-  const inputs = [...liveInputs(result.metafile)];
-  return { code: result.outputFiles[0].text, inputs, assets: await highlightAssets(root, inputs) };
-}
-
-/** The server's copy of the worker (`server/highlight-worker-source.ts`). */
-export function highlightWorkerModule(code) {
-  return [
-    "// Generated by scripts/build-client.mjs at install. Do not edit or commit.",
-    `export const HIGHLIGHT_WORKER = ${JSON.stringify(code)} as string | null;`,
-    "",
-  ].join("\n");
-}
-
-/**
- * What an install keeps in `server/highlight-dependencies.ts`. The worker
- * carries the highlighter, and the server builds one itself only without a
- * worker, so the server's copy would be megabytes Paseo compiles and never runs.
- */
-export const HIGHLIGHT_DEPENDENCIES_STUB = [
-  "// Generated by scripts/build-client.mjs at install. Do not edit or commit.",
-  "// This install highlights in its worker (server/highlight-worker-source.ts).",
-  "export async function buildEngine() {",
-  '  throw new Error("better-paseo: this install highlights in its worker");',
-  "}",
-  "",
-].join("\n");
-
-/** Bundle the highlight worker for managed installs, with the notices of everything bundled. */
-export async function buildHighlightDependencies(root = ROOT, extraInputs = []) {
-  const { code, inputs, assets } = await bundleHighlight(root);
-  const grammarNotices = readFileSync(path.join(root, GRAMMAR_NOTICES), "utf8");
-  const covered = coveredFiles(grammarNotices);
-  const uncovered = [...assets.grammars, ...assets.themes].filter((name) => !covered.has(`${name}.json`));
-  if (uncovered.length > 0) {
-    throw new Error(`build-client: ${GRAMMAR_NOTICES} has no license for ${uncovered.join(", ")}; run node scripts/highlight-notices.mjs`);
-  }
-  const notices = [
-    "Third-party code bundled into this installation of Better Paseo.",
-    ...collectNotices(root, [...inputs, ...extraInputs]),
-    grammarNotices,
-  ].join("\n\n");
-  return { code, notices, inputs, assets };
-}
-
 const kb = (text) => `${(Buffer.byteLength(text) / 1024).toFixed(0)} KB`;
 
-/**
- * What a managed install drops once the build is done, relative to its root.
- * Paseo clones the whole repository, but at runtime it reads only the
- * manifest, the icon, `tsconfig.json` (for its import checks) and the server
- * source it compiles (`index.server.ts`, `server/`, `shared/`), plus the
- * generated `index.client.ts`. The client source is inside that bundle; the
- * server may not import it (Paseo's module boundary). Every top-level entry of
- * the repository is in this list or in `INSTALL_KEEP`; a unit test holds it.
- */
+// Only prune a managed staging directory. A checkout must keep its source and dependencies.
 export const INSTALL_PRUNE = [
-  ".github", "client", "docs", "index.client.tsx", "licenses", "node_modules", "package-lock.json",
-  "scripts", "skills", "test", "tools", "vitest.config.ts", "vitest.integration.config.ts", "vitest.markdown.config.ts",
+  ".github", "client", "docs", "index.client.tsx", "node_modules", "package-lock.json",
+  "scripts", "test", "vitest.config.ts", "vitest.integration.config.ts",
 ];
 
-/** What a managed install keeps: what Paseo reads, the build's outputs, and the license and read-me files. */
 export const INSTALL_KEEP = [
-  ".git", ".gitignore", "LICENSE", "OVERVIEW.md", "README-zh.md", "README.md", "THIRD-PARTY-NOTICES.txt",
+  ".git", ".gitignore", "LICENSE", "OVERVIEW.md", "README.md",
   "assets", "index.client.ts", "index.server.ts", "package.json", "paseo-plugin.json", "server", "shared", "tsconfig.json",
 ];
-
-/**
- * What `--install` writes, relative to `root`, and what it then removes.
- * Paseo runs its build steps in `$PASEO_HOME/plugins/.staging/<uuid>/...`;
- * anywhere else (a checkout, a directory install, `--force`) the generated entry
- * would shadow the source from then on. The highlighter bundle replaces a source
- * file and the install drops `node_modules` and every other path in
- * `INSTALL_PRUNE`, so both happen only in staging: `--force` elsewhere keeps the
- * checkout's source and dependencies.
- */
-export async function installOutputs(root = ROOT, { staging = isStagingRoot(root), built } = {}) {
-  built ??= await buildClient({ root });
-  const files = new Map([
-    ["index.client.ts", clientEntry(built.main)],
-    ["server/tasks-chunk.ts", chunkModule(built.chunkId, built.chunk)],
-  ]);
-  const highlight = staging ? await buildHighlightDependencies(root, [...built.mainInputs, ...built.chunkInputs]) : null;
-  if (highlight) {
-    files.set("server/highlight-worker-source.ts", highlightWorkerModule(highlight.code));
-    files.set("server/highlight-dependencies.ts", HIGHLIGHT_DEPENDENCIES_STUB);
-    files.set("THIRD-PARTY-NOTICES.txt", highlight.notices);
-  }
-  return { built, files, highlight, remove: staging ? INSTALL_PRUNE : [] };
-}
 
 async function main() {
   const args = process.argv.slice(2);
@@ -525,13 +348,9 @@ async function main() {
   const server = chunkModule(built.chunkId, built.chunk);
   console.log(`build-client: bundle ${kb(entry)}, Tasks chunk ${kb(built.chunk)} (${built.chunkId}), ${built.shared.size} shared modules`);
   if (install) {
-    const { files, highlight, remove } = await installOutputs(ROOT, { staging, built });
-    for (const [file, text] of files) writeFileSync(path.join(ROOT, ...file.split("/")), text);
-    if (highlight) {
-      console.log(`build-client: highlighter ${kb(highlight.code)}, ${highlight.assets.grammars.length} grammars, ${highlight.assets.themes.length} themes`);
-    } else {
-      console.log("build-client: not a Paseo staging directory, so the highlighter stays unbundled and node_modules stays");
-    }
+    writeFileSync(path.join(ROOT, "index.client.ts"), entry);
+    writeFileSync(path.join(ROOT, "server", "tasks-chunk.ts"), server);
+    const remove = staging ? INSTALL_PRUNE : [];
     // esbuild keeps its service process running from node_modules/@esbuild/<platform>,
     // and Windows refuses to delete a running executable (EPERM). Stop it first; the
     // retries cover the moment until the killed process lets go of the file.

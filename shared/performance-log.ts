@@ -1,43 +1,20 @@
-import { defineRpc } from "@getpaseo/plugin";
-import { z } from "zod";
-
 export const agentListReads = [
   "agents.list.history", "agents.list.historyPage", "agents.list.subscriptionPage",
   "agents.list.loadMore", "agents.list.rereadDone",
 ] as const;
 
-export const boardMetrics = [
-  ...agentListReads, "agents.list.subscribe", "agents.list.resubscribe", "agents.list.retry",
-  "agents.refresh.removed", "agents.refresh.gone", "agents.refresh.confirm",
-  "agents.refresh.history", "agents.refresh.subagentParent", "agents.refresh.parent",
-  // Earlier clients report only the method name.
-  "agents.list", "agents.refresh", "workspaces.list", "projects.list", "providers.snapshot",
-  "agents.update", "workspaces.update", "board.refresh", "board.snapshot", "board.notify",
-  "board.render", "card.render",
-];
+interface Metric {
+  name: string;
+  count: number;
+  failed: number;
+  timeout: number;
+  peak: number;
+  totalMs: number;
+  maxMs: number;
+  buckets: number[];
+}
 
-const integer = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
-const metric = z.object({
-  name: z.string().max(100),
-  count: integer,
-  failed: integer,
-  timeout: integer,
-  peak: integer,
-  totalMs: integer,
-  maxMs: integer,
-  // Upper bounds in ms, followed by the overflow bucket.
-  buckets: z.array(integer).min(12).max(12),
-});
-export type Metric = z.infer<typeof metric>;
 export const limits = [1, 4, 8, 16, 32, 64, 128, 256, 512, 1000, 3000];
-export const performanceLogRpc = defineRpc({
-  name: "debug.performance.batch",
-  input: z.object({
-    platform: z.enum(["web", "ios", "android", "other"]),
-    metrics: z.array(metric).max(128),
-  }),
-  output: z.object({ accepted: z.boolean() }),
-});
 
 function failedResult(value: unknown) {
   return value !== null && typeof value === "object" &&

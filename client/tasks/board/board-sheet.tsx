@@ -1,4 +1,3 @@
-import { SidebarFileBleed } from "../../details/file-preview";
 import { FLOATING_SCRIM, SHEET_CORNER, SHEET_HANDLE, SHEET_SURFACE_INSET, TABLET_SHEET, panelShadow } from "../../ui/tokens/sheet";
 import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { Animated, PanResponder, Platform, Pressable, View, type GestureResponderEvent } from "react-native";
@@ -431,7 +430,7 @@ export const BoardSheet = forwardRef<BoardSheetHandle, {
         <View testID="board-sheet-content" style={{ flex: 1, minHeight: 0, paddingHorizontal: side, paddingBottom: pad }}>
           <SheetMotionContext.Provider value={moving}>
             <SheetFrameContext.Provider value={frame}>
-              <SidebarFileBleed insets={{ left: side, right: side, inPlace: true }}>{content.current}</SidebarFileBleed>
+              {content.current}
             </SheetFrameContext.Provider>
           </SheetMotionContext.Provider>
         </View>

@@ -1,6 +1,5 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { tasksChunkRpc } from "../../../shared/tasks-rpc";
-import { loadMark } from "../../debug/load-marks";
 import type { TasksChunk } from "./types";
 
 /**
@@ -42,7 +41,7 @@ export interface RemoteChunk {
   setChunkClient(client: unknown): void;
 }
 
-export const CHUNK_CACHE = "__betterPaseoTasksChunk";
+export const CHUNK_CACHE = "__onlyTheBoardTasksChunk";
 const RETRY_MS = [1_000, 3_000, 10_000];
 
 export function createRemoteChunk({ id, shared, hostRequire, retryMs = RETRY_MS, later }: RemoteChunkOptions): RemoteChunk {
@@ -62,9 +61,7 @@ export function createRemoteChunk({ id, shared, hostRequire, retryMs = RETRY_MS,
     const module = { exports: {} as Record<string, unknown> };
     const load = (name: string) => (name in shared ? shared[name] : hostRequire(name));
     const factory = new Function("require", "module", "exports", code);
-    loadMark("chunk.compiled");
     factory(load, module, module.exports);
-    loadMark("chunk.evaluated");
     return module.exports as unknown as TasksChunk;
   };
 
@@ -88,19 +85,17 @@ export function createRemoteChunk({ id, shared, hostRequire, retryMs = RETRY_MS,
     if (chunkNow() || loading || !client) return;
     const from = client;
     loading = true;
-    loadMark("chunk.request");
     void from
       .rpc(tasksChunkRpc, { id })
       .then((result) => {
         if (client !== from) return;
         if (typeof result.code !== "string") throw new Error("the plugin server holds another Tasks build");
-        loadMark("chunk.response");
         chunk = evaluate(result.code);
         (globalThis as Record<string, unknown>)[CHUNK_CACHE] = { id, code: result.code };
         for (const listener of [...listeners]) listener();
       })
       .catch((error: unknown) => {
-        console.warn("[better-paseo] Tasks code did not load", error);
+        console.warn("[only-the-board] Tasks code did not load", error);
         const delay = retryMs[failures++];
         if (delay !== undefined) setTimeout(requestChunk, delay);
       })
@@ -111,7 +106,6 @@ export function createRemoteChunk({ id, shared, hostRequire, retryMs = RETRY_MS,
 
   const requestChunkLater = (): void => {
     if (cancelLater || chunkNow() || loading || !client) return;
-    loadMark("chunk.scheduled");
     cancelLater = later(() => {
       cancelLater = null;
       requestChunk();

@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import React, { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Platform, Pressable, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/ui";
@@ -7,12 +7,8 @@ import type { TasksLanguage } from "../i18n";
 import type { TaskChild } from "../model";
 import { subagentFacts, subagentModel, subagentTypeIcon } from "../subagent-type";
 import { useHover } from "../../ui/use-hover";
-import { mix, withAlpha } from "../../components/theme-tokens";
+import { withAlpha } from "../../components/theme-tokens";
 import { fadeGradientStyle } from "../../ui/fade-gradient";
-import { useTitleUndoState, useTitleUpdateState, type TitleUpdateControl } from "../actions/title-update";
-import { useRevealedTitle } from "./title-reveal";
-import { TitleLoading } from "./title-loading";
-import { TitleUndo } from "./title-undo";
 import { cardStart, cardTimer } from "./card-time";
 import { hintProps, tipProps } from "./card-hints";
 import { ChildMark } from "./child-mark";
@@ -51,8 +47,6 @@ export interface SubtaskRowProps extends TimeSource {
   onLongPress?(): void;
   onOpen?(): void;
   onContextMenu?(point: { x: number; y: number }): void;
-  titleUpdates?: TitleUpdateControl;
-  unifiedUndo?: boolean;
 }
 
 const META_GAP = 2;
@@ -80,26 +74,7 @@ export function SubtaskRow(props: SubtaskRowProps) {
   const fill = hoverFill(props.backdrop, tokens.foreground, hovered && !!props.onPress, pressed && !!props.onPress);
   const line = Math.round(HOST_LINE.smRead * scale);
   const target = touch ? 32 : 22;
-  const subtaskTitleUpdates = child.kind === "provider" ? undefined : props.titleUpdates;
-  const titleUpdate = useTitleUpdateState(subtaskTitleUpdates, child.id);
-  const undoVisible = useTitleUndoState(subtaskTitleUpdates, child.id)?.ready === true;
-  const [undoSlot, setUndoSlot] = useState(undoVisible);
-  useEffect(() => {
-    if (undoVisible) {
-      setUndoSlot(true);
-      return;
-    }
-    if (!undoSlot) return;
-    const timer = setTimeout(() => setUndoSlot(false), 160);
-    return () => clearTimeout(timer);
-  }, [undoVisible, undoSlot]);
-  const streamedTitle = titleUpdate.state === "running" ? titleUpdate.text?.replace(/\s+/g, " ").trim() : undefined;
-  const shownTitle = useRevealedTitle(streamedTitle || (titleUpdate.state === "done" ? titleUpdate.title : child.title), Boolean(streamedTitle) || titleUpdate.state === "done", props.animated !== false);
-  const updatingTitle = titleUpdate.state === "running" || titleUpdate.state === "done" && shownTitle !== titleUpdate.title;
-  useEffect(() => {
-    if (titleUpdate.state === "done" && shownTitle === titleUpdate.title) subtaskTitleUpdates?.showUndo(child.id);
-  }, [titleUpdate, shownTitle, child.id, subtaskTitleUpdates]);
-  const { prefix: tag, rest } = titlePrefix(shownTitle);
+  const { prefix: tag, rest } = titlePrefix(child.title);
   return (
     <Pressable
       {...(web ? { role: "group" as const } : { accessibilityRole: "button" as const })}
@@ -132,14 +107,14 @@ export function SubtaskRow(props: SubtaskRowProps) {
       </View>
       <View style={{ flex: 1, minWidth: 0, gap: META_GAP }} testID={`${prefix}-content-${child.id}`}>
         <View testID={`${prefix}-title-row-${child.id}`} style={{ flexDirection: "row", alignItems: "center", gap: child.kind === "provider" ? 6 : 0, marginRight: reserveOpen ? target + 8 : undefined }}>
-        {child.kind === "provider" ? <SubagentLabel language={props.language} tokens={tokens} testID={`${prefix}-session-label-${child.id}`} /> : null}
-        {updatingTitle ? <View style={{ flex: 1, minWidth: 0 }} testID={`${prefix}-title-${child.id}`}><TitleLoading title={shownTitle} titleLines={1} mutedColor={tokens.foregroundMuted} highlightColor={tokens.isDark ? tokens.foreground : mix(fill, tokens.foregroundMuted, 0.45)} animated={props.animated} accessibilityLabel={cardStrings(props.language).autoTitlePending} style={{ fontSize: F.sm, lineHeight: HOST_LINE.smRead }} /></View> : <Text numberOfLines={1} ellipsizeMode="tail" style={{ flex: 1, minWidth: 0, fontSize: F.sm, lineHeight: HOST_LINE.smRead, color: props.muted ? tokens.foregroundMuted : tokens.foreground }} testID={`${prefix}-title-${child.id}`}>
-          {tag ? <Text style={{ color: tokens.foregroundMuted, fontVariant: ["tabular-nums"] }}>{`${tag} `}</Text> : null}
-          {rest}
-        </Text>}
+          {child.kind === "provider" ? <SubagentLabel language={props.language} tokens={tokens} testID={`${prefix}-session-label-${child.id}`} /> : null}
+          <Text numberOfLines={1} ellipsizeMode="tail" style={{ flex: 1, minWidth: 0, fontSize: F.sm, lineHeight: HOST_LINE.smRead, color: props.muted ? tokens.foregroundMuted : tokens.foreground }} testID={`${prefix}-title-${child.id}`}>
+            {tag ? <Text style={{ color: tokens.foregroundMuted, fontVariant: ["tabular-nums"] }}>{`${tag} `}</Text> : null}
+            {rest}
+          </Text>
         </View>
         <SubtaskMetadata child={child} tokens={tokens} language={props.language} now={props.now} clock={props.clock} testIDPrefix={prefix} />
-        {!reserveOpen && props.onOpen && showOpen && !(undoVisible || undoSlot) ? (
+        {!reserveOpen && props.onOpen && showOpen ? (
           <View
             pointerEvents="none"
             aria-hidden
@@ -150,11 +125,6 @@ export function SubtaskRow(props: SubtaskRowProps) {
           >
             <View style={[{ width: 16 }, fadeGradientStyle(fill, "to right")]} />
             <View style={{ width: target, backgroundColor: fill }} />
-          </View>
-        ) : null}
-        {(undoVisible || undoSlot) ? (
-          <View pointerEvents="box-none" style={{ position: "absolute", right: props.onOpen ? target + 4 : 0, top: (line - taskControlHeight(touch ? 44 : 30, scale)) / 2 }}>
-            <TitleUndo agentId={child.id} control={subtaskTitleUpdates} tokens={tokens} language={props.language} touch={touch} fadeColor={fill} fadeHeight={line} fadeExtendRight={!reserveOpen && props.onOpen ? target + 4 : 0} unifiedHover={props.unifiedUndo} />
           </View>
         ) : null}
         {props.onOpen ? (

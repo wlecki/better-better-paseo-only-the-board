@@ -6,13 +6,13 @@ import { beforeEach } from "vitest";
 // before its own mocks.
 beforeEach(() => {
   const holder = globalThis as Record<string, unknown>;
-  delete holder.__betterPaseoTasksCarry;
-  delete holder.__betterPaseoDeviceTasksV1;
-  delete holder.__betterPaseoDeviceTasksV2;
-  delete holder.__betterPaseoDeviceTasksV3;
+  delete holder.__onlyTheBoardTasksCarry;
+  delete holder.__onlyTheBoardDeviceTasksV1;
+  delete holder.__onlyTheBoardDeviceTasksV2;
+  delete holder.__onlyTheBoardDeviceTasksV3;
   for (const key of Object.keys(holder)) {
-    if (key.startsWith("__betterPaseoDeviceTasks_r") || key.startsWith("__betterPaseoDeviceSettings_r")) delete holder[key];
+    if (key.startsWith("__onlyTheBoardDeviceTasks_r") || key.startsWith("__onlyTheBoardDeviceSettings_r")) delete holder[key];
   }
   let stored: string | null = null;
-  holder.__betterPaseoDeviceTasksStorageForTests = { read: () => stored, write: (value: string) => { stored = value; } };
+  holder.__onlyTheBoardDeviceTasksStorageForTests = { read: () => stored, write: (value: string) => { stored = value; } };
 });

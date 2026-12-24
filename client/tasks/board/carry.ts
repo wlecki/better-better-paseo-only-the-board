@@ -18,7 +18,7 @@ import { sampleCards } from "../sample-cards";
  * (`params.ts`), and a snapshot whose cards are not shaped like this
  * bundle's sample cards is dropped.
  */
-const CARRY = "__betterPaseoTasksCarry";
+const CARRY = "__onlyTheBoardTasksCarry";
 
 /** Bump when the carried snapshot changes shape outside a card (lanes, workspaces, counts). */
 const SNAPSHOT_VERSION = 1;

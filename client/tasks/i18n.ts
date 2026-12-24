@@ -1,17 +1,6 @@
-import { getEnhancerPreferences, useEnhancerPreferences } from "../preferences";
 import { type SettingsLanguage } from "../i18n/settings-strings";
 import { deviceLocales, hostLanguageSetting, pickHostLanguage, resetHostLanguageForTests, useHostLanguageVersion } from "../i18n/host-language";
 
-/**
- * The Tasks board's language, Chinese or English only. An explicit choice in
- * Better Paseo's settings wins; "Follow Paseo" (the "system" preference) follows the HOST's language
- * (`i18n/host-language.ts`): Paseo's stored `language` setting, read from
- * localStorage on web and desktop and from the host's AsyncStorage on iOS and
- * Android; `zh-CN` (any `zh`) is Chinese, `system` follows the device locales
- * the way the host does, any other language is English.
- *
- * Each module keeps its own `{ en, zh }` strings and picks with this.
- */
 export type TasksLanguage = SettingsLanguage;
 
 /** The host's language as the board draws it. Pure over its inputs, for tests. */
@@ -31,8 +20,7 @@ const changeListeners = new Set<() => void>();
  * during a render.
  */
 export function resolveTasksLanguage(): TasksLanguage {
-  const preference = getEnhancerPreferences().language;
-  const next = preference === "en" || preference === "zh" ? preference : hostLanguage();
+  const next = hostLanguage();
   if (current !== null && next !== current) {
     void Promise.resolve().then(() => {
       for (const listener of [...changeListeners]) listener();
@@ -51,9 +39,6 @@ export function onTasksLanguageChange(listener: () => void): () => void {
 }
 
 export function useTasksLanguage(): TasksLanguage {
-  // Re-render on Better Paseo's preference and on the host's language changing
-  // (a native read landing, another window writing it).
-  useEnhancerPreferences();
   useHostLanguageVersion();
   return resolveTasksLanguage();
 }

@@ -1,4 +1,4 @@
-import React, { useEffect, useSyncExternalStore, type ComponentProps } from "react";
+import React, { useEffect, useSyncExternalStore } from "react";
 import { View } from "react-native";
 import type { PluginScreenProps, PluginSidebarItemProps, PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { chunkNow, requestChunk, requestChunkLater, subscribeChunk } from "./source";
@@ -9,7 +9,7 @@ import { encodeBoardParams, lastBoardParams } from "../board/params";
 
 /**
  * The Tasks chunk for the rest of the bundle: the board, its sidebar entry,
- * its settings and Better Paseo's settings page, as stand-ins that draw the
+ * its settings screen, as stand-ins that draw the
  * chunk's components once it is here (at once in a checkout; see
  * `entry.ts`) and ask for it when it is not. `source.ts` is the one place
  * that says how it arrives.
@@ -29,11 +29,10 @@ export function useTasksChunk(when: "now" | "later" = "now"): TasksChunk | null 
   return chunk;
 }
 
-/** Better Paseo's settings page (`settings-page.tsx`); an empty page until its code is here, asked for at once. */
-export function BetterPaseoSettingsPage(props: PluginSurfaceProps) {
+export function BoardSettingsPage(props: PluginSurfaceProps) {
   const chunk = useTasksChunk();
   if (!chunk) return <View style={{ flex: 1, backgroundColor: props.theme.colors.surface0 }} />;
-  return <chunk.BetterPaseoSettingsPage {...props} />;
+  return <chunk.BoardSettingsPage {...props} />;
 }
 
 /** The board's screen; an empty page until its code is here. */
@@ -54,9 +53,4 @@ export function TasksSidebarEntry(props: PluginSidebarItemProps) {
   const chunk = useTasksChunk("later");
   const placeholder = <TasksSidebarPlaceholder {...props} />;
   return chunk ? <chunk.TasksSidebarEntry {...props} placeholder={placeholder} /> : placeholder;
-}
-
-export function TasksSettingsPanel(props: ComponentProps<TasksChunk["TasksSettingsPanel"]>) {
-  const chunk = useTasksChunk();
-  return chunk ? <chunk.TasksSettingsPanel {...props} /> : null;
 }

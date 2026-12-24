@@ -56,7 +56,7 @@ describe("carried board", () => {
 
   it("is dropped when another bundle's cards were shaped otherwise", () => {
     carryBoard("h1", options, snapshot());
-    const carry = (globalThis as Record<string, unknown>).__betterPaseoTasksCarry as Map<string, { board: { shape: string } }>;
+    const carry = (globalThis as Record<string, unknown>).__onlyTheBoardTasksCarry as Map<string, { board: { shape: string } }>;
     carry.get("h1")!.board.shape = cardShape().replace("timing.", "timing2.");
     expect(carriedBoard("h1", options)).toBeNull();
   });

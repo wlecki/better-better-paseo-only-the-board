@@ -1,16 +1,10 @@
-import { pluginRoot } from "../../components/focus-ring";
+import { pluginRoot } from "../../components/text-selection";
 import { SHEET_DETAIL_CARD_INSET, SHEET_EDGE, sheetIconRowInset } from "../../ui/tokens/sheet";
-import { PreferenceSyncSlot } from "../../state/preference-sync-slot";
-import { selectionWithoutComposer } from "../../components/selection-actions";
-import { SidebarFilePanel } from "../../details/file-preview";
-import { TranslationSettingsParentCloseContext } from "../../translation/navigation";
-import { UPDATE_INDICATOR_COLOR } from "../../ui/update-indicator";
 import { HoverControl } from "../hover-control";
 import React, { memo, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
   Animated,
   Platform,
-  Pressable,
   RefreshControl,
   View,
   type FlatList as NativeFlatList,
@@ -21,12 +15,12 @@ import {
 import { FlatList, Icon, Modal, ScrollView } from "@getpaseo/plugin/client/ui";
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { TaskText as Text, HOST_FONT as F, HOST_LINE, TasksTypography, taskControlHeight } from "../typography";
+import { TaskText as Text, HOST_FONT as F, TasksTypography } from "../typography";
 import { EdgeActionBar, StatusIcon, TaskDetailCards, createDetailChrome, requestInSection, taskTokens, type CardCallbacks } from "../cards";
 import { BoardTips } from "../cards/card-hints";
 import { cardStrings } from "../cards/strings";
 import { ActionPressable } from "../cards/action-pressable";
-import { LANE_STATUS, hostKeyOf, isHistoryLane, readKey, remoteCard, searchMessageKey, taskKey, turnRunning, type TaskHost, type LaneId, type LaneModel, type TaskCard } from "../model";
+import { LANE_STATUS, hostKeyOf, isHistoryLane, readKey, remoteCard, searchMessageKey, type TaskHost, type LaneId, type LaneModel, type TaskCard } from "../model";
 
 
 import { activeStopChildren } from "../actions/stop-targets";
@@ -41,10 +35,6 @@ import { liftStyle, surfaceLift } from "../cards/surface-lift";
 import { pillDirection, useSeenCards, useTrackNewCards, useUnseenCards, useUnseenLanes } from "./new-cards";
 import { LaneMotionLayer, LaneMotionProvider, scrollNode, useLaneCovered, useLaneMotion, useLaneTarget } from "./lane-motion";
 import { buildFilterOptions, clearedParams } from "./filter-options";
-import { useUpdateIndicator } from "./update-indicator";
-import { tasksSettingsOpener } from "./enabled";
-import { SETTINGS_STRINGS } from "../../i18n/settings-page-strings";
-import { useTasksLanguage } from "../i18n";
 import { FilterSheetBody } from "./filter-sheet";
 import { SearchCoverageItems } from "./search-coverage";
 import { SearchQueryChip } from "./filter-bar";
@@ -52,7 +42,7 @@ import { PhoneSearch } from "./phone-search";
 import { defaultLane, laneAfter, swallowsTap, swipeStep, tabsOverflow, type TabBox } from "./navigation";
 import { useSidebarLane } from "./sidebar-lane";
 import { activeFilterCount, rememberLane, rememberedLane, rememberPhoneLaneOffset, rememberedPhoneLaneOffset, rememberPhoneTabsOffset, rememberedPhoneTabsOffset, resolveBoardParams } from "./params";
-import { sameDetailsBoard, useDetailChat, useDetailReads, useParentTitle } from "./details-sidebar";
+import { sameDetailsBoard, useDetailReads, useParentTitle } from "./details-sidebar";
 import { LANE_EMPTY_ICON, sortLabel } from "./strings";
 import { sortsLoadedOnly } from "./sort";
 import { findCard, type BoardController, type BoardLayoutHandlers } from "./use-board";
@@ -111,8 +101,6 @@ export function PhoneBoard(props: {
   // Counted only while the sheet shows them: a filter pressed on the board does not count every card again.
   const filtersOpen = sheet?.kind === "filters";
   const options = useMemo(() => (filtersOpen ? buildFilterOptions(tasks, board.params, board.hosts.options) : null), [filtersOpen, tasks, board.params, board.hosts.options]);
-  const updateAvailable = useUpdateIndicator(hostId, board.visible) && !!tasksSettingsOpener();
-  const updateLabel = SETTINGS_STRINGS[useTasksLanguage()].versionBadge;
   const badge = activeFilterCount(board.params, board.defaults);
   const { doneWindow, filters } = resolveBoardParams(board.params, board.defaults);
 
@@ -262,7 +250,7 @@ export function PhoneBoard(props: {
     if (!pagedAway) return;
     const host = findHostHorizontalScroll(gridRef.current);
     if (!host) return;
-    const id = `better-paseo:tasks-lanes:${scrollId}`;
+    const id = `only-the-board:tasks-lanes:${scrollId}`;
     host.registerScrollOffset(id, 100);
     return () => host.unregisterScrollOffset(id);
   }, [pagedAway, scrollId]);
@@ -275,7 +263,6 @@ export function PhoneBoard(props: {
         if (!swallowsTap(swipedAt.current, Date.now())) run?.(...args);
       };
     return {
-      titleUpdates: base.titleUpdates,
       onSearchPromptRetry: base.onSearchPromptRetry,
       onOpen: base.onOpen ? guard(base.onOpen) : undefined,
       onFocusHost: base.onFocusHost ? guard(base.onFocusHost) : undefined,
@@ -388,7 +375,6 @@ export function PhoneBoard(props: {
   const selection = sheet?.kind === "details" ? sheet.selection : NO_SELECTION;
   // The task chosen, on its host: another host's same-id card is not it.
   const detailsCard = selectedCard(board, selection);
-  const chat = useDetailChat(board, detailsCard, true);
   const back = selection.back[selection.back.length - 1];
   const backId = back?.id;
   const backCard = back ? board.cardOn(back.id, back.host ?? null, back.subagentParentId ?? null) : undefined;
@@ -497,8 +483,7 @@ export function PhoneBoard(props: {
             testID="phone-archived"
           />
           <View testID="phone-more-container" style={{ width: 44, height: 44, marginLeft: -6 }}>
-            <RoundButton icon="MoreVertical" iconSize={22} iconContent={<View style={{ alignItems: "center", gap: 3.5 }}>{[0, 1, 2].map((dot) => <View key={dot} testID="phone-more-dot" style={{ width: 3, height: 3, borderRadius: 1.5, backgroundColor: colors.foreground }} />)}</View>} borderless label={updateAvailable ? `${strings.more}, ${updateLabel}` : strings.more} theme={theme} badge={badge} onPress={() => setSheet({ kind: "filters" })} testID="phone-more" />
-            {updateAvailable ? <View testID="phone-more-update-dot" pointerEvents="none" style={{ position: "absolute", bottom: 10, right: 11, width: 4, height: 4, borderRadius: 2, backgroundColor: UPDATE_INDICATOR_COLOR }} /> : null}
+            <RoundButton icon="MoreVertical" iconSize={22} iconContent={<View style={{ alignItems: "center", gap: 3.5 }}>{[0, 1, 2].map((dot) => <View key={dot} testID="phone-more-dot" style={{ width: 3, height: 3, borderRadius: 1.5, backgroundColor: colors.foreground }} />)}</View>} borderless label={strings.more} theme={theme} badge={badge} onPress={() => setSheet({ kind: "filters" })} testID="phone-more" />
           </View>
         </View>
       </View>
@@ -655,16 +640,14 @@ export function PhoneBoard(props: {
       <Modal title={strings.more} open={sheet?.kind === "filters"} onOpenChange={(open) => !open && setSheet(null)}>
         <Modal.Content contentContainerStyle={SHEET_FILTER_BODY} scrollable={false}>
           <TasksTypography theme={theme}>
-            {sheet?.kind === "filters" && options ? <FilterSheetBody board={board} theme={theme} options={options} updateAvailable={updateAvailable} phone hideSubtasksToggle showEmptyGroupsToggle focus={sheet.focus} onDone={() => setSheet(null)} /> : null}
+            {sheet?.kind === "filters" && options ? <FilterSheetBody board={board} theme={theme} options={options} phone hideSubtasksToggle showEmptyGroupsToggle focus={sheet.focus} onDone={() => setSheet(null)} /> : null}
           </TasksTypography>
         </Modal.Content>
       </Modal>
-      {/* The host handles Escape on keydown. Leave the sheet up for the chat modal's Escape on keyup. */}
       <Modal title={strings.details} open={detailsCard !== undefined} onOpenChange={(open) => {
-        if (!open && !(Platform.OS === "web" && chat.preview)) closeDetailsSheet();
+        if (!open) closeDetailsSheet();
       }}>
         <DetailsSheetContent
-          chat={chat}
           card={detailsCard}
           board={board}
           theme={theme}
@@ -682,7 +665,6 @@ export function PhoneBoard(props: {
           backTitle={backId ? backCard?.title ?? cardStrings(board.language).parentUnknown : undefined}
           navigate={navigateDetails}
           onOpen={openFromDetails}
-          onCloseSheet={closeDetailsSheet}
         />
       </Modal>
     </View>
@@ -695,7 +677,6 @@ export function PhoneBoard(props: {
  * card scrolls; its actions stay pinned at the bottom, at thumb height.
  */
 interface DetailsSheetBodyProps {
-  chat: ReturnType<typeof useDetailChat>;
   card: TaskCard;
   board: BoardController;
   theme: PluginTheme;
@@ -716,7 +697,6 @@ interface DetailsSheetBodyProps {
   navigate(action: DetailNavigation): void;
   /** `via`: the host of the card it was pressed on, for its parent: the parent runs there. */
   onOpen?(agentId: string, via?: TaskHost): void;
-  onCloseSheet(): void;
   edge: ReturnType<typeof createDetailChrome>;
   inlineFooter: boolean;
 }
@@ -752,8 +732,7 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
   const { card, board, theme, index } = props;
   const colors = theme.colors;
   useParentTitle(board, card);
-  const { chat } = props;
-  const { firstPrompt, humanMessage, lastMessage, sessionTokens, questionContext, todo } = useDetailReads(board, card, chat.preview);
+  const { firstPrompt, humanMessage, lastMessage, sessionTokens, questionContext, todo } = useDetailReads(board, card);
   const step = (delta: number) => {
     const next = delta < 0 ? props.previousId : props.nextId;
     if (next) props.onShow(next, delta < 0 ? props.previousHost : props.nextHost, delta < 0 ? props.previousSubagentParentId : props.nextSubagentParentId);
@@ -769,7 +748,6 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
   const stepper = index >= 0 && props.count > 1;
   return (
     <View {...pluginRoot} ref={bodyRef} style={{ flex: 1, minHeight: 0 }}>
-      <PreferenceSyncSlot />
       {stepper ? (
         <View style={{ minHeight: SHEET_STEP.height, paddingHorizontal: sheetIconRowInset(SHEET_STEP), flexDirection: "row", alignItems: "center" }} testID="sheet-stepper">
           <SheetStep icon="ChevronLeft" label={board.strings.sidebar.previous} disabled={index <= 0} onPress={() => step(-1)} theme={theme} />
@@ -780,15 +758,9 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
         </View>
       ) : null}
       {/* Keyed by the card: a jump to the parent or a step starts on its messages. The card stands 4 further in than other sheet surfaces, and 8 under the sheet's header; the compact stepper row sits flush above it with 2 under it. */}
-      <View {...selectionWithoutComposer} testID="sheet-card-frame" style={{ flex: 1, minHeight: 0, paddingHorizontal: SHEET_DETAIL_CARD_INSET, paddingTop: stepper ? 2 : 8, paddingBottom: 12 }}>
-        <SidebarFilePanel taskId={searchMessageKey(card)}>
-        <TranslationSettingsParentCloseContext.Provider value={props.onCloseSheet}>
+      <View testID="sheet-card-frame" style={{ flex: 1, minHeight: 0, paddingHorizontal: SHEET_DETAIL_CARD_INSET, paddingTop: stepper ? 2 : 8, paddingBottom: 12 }}>
         <TaskDetailCards
           key={searchMessageKey(card)}
-          chat={chat}
-          // Translation runs through this plugin's server (free service or the configured endpoint)
-          // and does not read the card's daemon, so another host's card translates too.
-          translationAgentId={card.subagent ? card.parent?.id ?? card.id : card.id}
           searchQuery={board.params.query}
           card={card}
           theme={theme}
@@ -814,7 +786,6 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
           permissionButtons={board.buttonsFor(card)}
           onPermission={onPermission}
           onJumpWithScroll={(id, offsets) => props.navigate({ type: "jump", id, offsets })}
-          titleUpdates={local && !card.subagent ? board.callbacks.titleUpdates : undefined}
           todo={todo}
           firstPrompt={firstPrompt}
           humanMessage={humanMessage}
@@ -827,8 +798,6 @@ function DetailsSheetBodyView(props: DetailsSheetBodyProps) {
           markUnread={local ? (card.subagent && board.unread ? { pending: (key) => board.unread.pending(key) || board.subagentArchive.pending(key), press: board.unread.press } : board.unread ?? null) : null}
           onScrollEdge={noteEdge}
         />
-        </TranslationSettingsParentCloseContext.Provider>
-        </SidebarFilePanel>
       </View>
       {props.inlineFooter && !requestInSection(card, board.buttonsFor(card)) ? <DetailsSheetFooter card={card} board={board} theme={theme} onOpen={props.onOpen} edge={props.edge} /> : null}
       {Platform.OS === "web" ? <BoardTips root={bodyRef} theme={theme} color={colors.foreground} /> : null}

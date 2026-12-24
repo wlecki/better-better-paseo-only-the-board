@@ -19,12 +19,12 @@ import { readDeviceChoices } from "./host-badges";
  * leaves the device.
  */
 
-const DEVICE_KEY = "@better-paseo:device-id";
-const RECORD_KEY = "@better-paseo:host-appearance-record";
+const DEVICE_KEY = "@only-the-board:device-id";
+const RECORD_KEY = "@only-the-board:host-appearance-record";
 /** The highest stamp any window of this device has seen: a change stamped in one goes above what another saw. */
-const SEEN_KEY = "@better-paseo:host-appearance-seen";
-const DEVICE_GLOBAL = "__betterPaseoDeviceId";
-const RECORD_GLOBAL = "__betterPaseoHostAppearanceRecord_v2";
+const SEEN_KEY = "@only-the-board:host-appearance-seen";
+const DEVICE_GLOBAL = "__onlyTheBoardDeviceId";
+const RECORD_GLOBAL = "__onlyTheBoardHostAppearanceRecord_v2";
 /** Read a host's records at most this often (a board showing, a focus, a change). */
 const REFRESH_GAP_MS = 5_000;
 
@@ -132,7 +132,7 @@ export function deviceId(): Promise<string> {
   const next = (async () => {
     const stored = await readStored(DEVICE_KEY);
     if (usable(stored)) return stored;
-    return withLock("better-paseo-device-id", async () => {
+    return withLock("only-the-board-device-id", async () => {
       const again = await readStored(DEVICE_KEY);
       if (usable(again)) return again;
       await store(DEVICE_KEY, randomId());
@@ -236,7 +236,7 @@ function recordHolder(): RecordHolder {
 function recordFor(readSet: () => Promise<readonly DeviceChoice[] | null>, seen: () => number, own: () => Stamped | null, held: Stamped | null): Promise<Stamped | null> {
   const holder = recordHolder();
   const run = holder.chain.then(() =>
-    withLock("better-paseo-host-appearance-record", async () => {
+    withLock("only-the-board-host-appearance-record", async () => {
       const raw = await readStored(RECORD_KEY);
       let stored: Stamped | null = null;
       try {
@@ -279,7 +279,7 @@ function storedSeen(raw: string | null): number {
 function keepSeen(seen: number): Promise<void> {
   const holder = recordHolder();
   const run = holder.chain.then(() =>
-    withLock("better-paseo-host-appearance-record", async () => {
+    withLock("only-the-board-host-appearance-record", async () => {
       if (seen > storedSeen(await readStored(SEEN_KEY))) await store(SEEN_KEY, String(seen));
     }),
   );

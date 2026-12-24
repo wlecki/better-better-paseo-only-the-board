@@ -59,7 +59,7 @@ export interface CodexThreadReader {
 }
 
 /** The reserved client name Codex does not take as a model-request originator, as Paseo's own client uses. */
-const CLIENT_INFO = { name: "codex_app_server_daemon", title: "Better Paseo", version: "0.0.0" };
+const CLIENT_INFO = { name: "codex_app_server_daemon", title: "better better paseo (only the board)", version: "0.0.0" };
 const MAX_LINE = 1024 * 1024;
 /** Codex answers a thread it has no rollout or state for with "thread not loaded: <id>". */
 const MISSING_THREAD = /thread not (loaded|found)|no (rollout|thread) found|unknown thread/i;

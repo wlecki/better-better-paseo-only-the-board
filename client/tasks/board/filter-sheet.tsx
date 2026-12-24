@@ -1,9 +1,8 @@
-import { pluginRoot } from "../../components/focus-ring";
+import { pluginRoot } from "../../components/text-selection";
 import { SHEET_EDGE, sheetButtonStyle, sheetFooterStyle } from "../../ui/tokens/sheet";
 import { radiusV2 } from "../../components/theme-tokens";
 import { useHomeDirectory } from "../../state/home-directory";
 import { shortenHome } from "../../paths/format-path";
-import { TextUpdateDot } from "../../ui/text-update-dot";
 import React, { useEffect, useRef, useState, type ReactNode } from "react";
 import { Animated, LayoutAnimation, Platform, Pressable, View, type LayoutChangeEvent, type ScrollView as NativeScrollView } from "react-native";
 import { Icon, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
@@ -28,8 +27,6 @@ import { sameSort, type BoardSort, type SortKey } from "./sort";
 import { sortOrderLabel } from "./strings";
 import type { BoardController } from "./use-board";
 import { tasksSettingsOpener } from "./enabled";
-import { SETTINGS_STRINGS } from "../../i18n/settings-page-strings";
-import { useTasksLanguage } from "../i18n";
 import { HoverControl } from "../hover-control";
 
 /**
@@ -44,7 +41,6 @@ export function FilterSheetBody(props: {
   theme: PluginTheme;
   options: FilterOptions;
   onDone(): void;
-  updateAvailable?: boolean;
   /** Phones keep the subtasks switch in their toolbar. */
   hideSubtasksToggle?: boolean;
   /** Use pill-shaped agent and label options on phones. */
@@ -72,7 +68,6 @@ export function FilterSheetBody(props: {
   const colors = theme.colors;
   const strings = board.strings;
   const openSettings = tasksSettingsOpener();
-  const updateLabel = SETTINGS_STRINGS[useTasksLanguage()].versionBadge;
   const { setParams, defaults } = board;
   const resolved = resolveBoardParams(board.params, defaults);
   const shown = shownFilterOptions(options, board.showEmptyGroups);
@@ -303,14 +298,13 @@ export function FilterSheetBody(props: {
         {openSettings ? (
           <HoverControl base={colors.surface2} foreground={colors.foreground} rest={colors.surface2}
             accessibilityRole="button"
-            accessibilityLabel={props.updateAvailable ? `${strings.openSettings}, ${updateLabel}` : strings.openSettings}
+            accessibilityLabel={strings.openSettings}
             onPress={() => { props.onDone(); openSettings(); }}
             testID="filter-sheet-settings"
             style={{ ...sheetButtonStyle({ grow: false, accent: colors.accent, surface2: colors.surface2 }), height: 44 }}
           >
             <View>
               <Text testID="filter-sheet-settings-label" style={{ fontSize: F.base, fontWeight: "500", color: colors.foreground }}>{strings.settings}</Text>
-              {props.updateAvailable ? <TextUpdateDot testID="filter-sheet-settings-update-dot" /> : null}
             </View>
           </HoverControl>
         ) : null}

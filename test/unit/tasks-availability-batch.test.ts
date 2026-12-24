@@ -10,7 +10,7 @@ afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(
 async function fixture(workspaces: number, cards?: number) {
   const f = await availabilityBatchFixture({ workspaces, cards });
   cleanups.push(f.cleanup);
-  return { ...f, read: createTaskAvailability(f.settings, () => true, async () => true, f.connect) };
+  return { ...f, read: createTaskAvailability(() => true, async () => true, f.connect) };
 }
 
 /** The whole answer, with normal archived history distinguished from missing records. */
@@ -25,7 +25,7 @@ function expectedEntries(f: Awaited<ReturnType<typeof fixture>>) {
     "agent-5": unavailableTask({ code: "directory_missing", detail: join(f.root, "removed-worktree") }),
     "agent-6": unavailableTask({ code: "workspace_unavailable", detail: null }),
     "agent-7": unavailableTask({ code: "agent_missing", detail: null }),
-    "agent-8": { issue: provider, blocked: { unarchive: provider, autoTitle: provider } },
+    "agent-8": { issue: provider, blocked: { unarchive: provider } },
   };
   return f.ids.map((agentId) => ({ agentId, availability: special[agentId] ?? { issue: null, blocked: {} } }));
 }
@@ -46,7 +46,7 @@ describe("availability batch daemon reads", () => {
 
     f.reset();
     const { entries } = await f.read(f.api, f.ids);
-    expect(f.counts()).toEqual({ fetchAgent: 100, fetchWorkspaces: batch, listModels: 1, providersSnapshot: 1 });
+    expect(f.counts()).toEqual({ fetchAgent: 100, fetchWorkspaces: batch, listModels: 0, providersSnapshot: 1 });
     expect(entries.map((entry) => entry.agentId)).toEqual(f.ids);
     for (const { agentId, availability } of entries) {
       const state = expected.get(agentId)!;
@@ -73,7 +73,7 @@ describe("availability batch daemon reads", () => {
     expect(byId.get("agent-5")!.issue?.code).toBe("directory_missing");
     expect(byId.get("agent-6")!.issue).toEqual({ code: "workspace_unavailable", detail: null });
     expect(byId.get("agent-7")!.issue?.code).toBe("agent_missing");
-    expect(byId.get("agent-8")!.blocked).toEqual({ unarchive: { code: "provider_unavailable", detail: "gemini" }, autoTitle: { code: "provider_unavailable", detail: "gemini" } });
+    expect(byId.get("agent-8")!.blocked).toEqual({ unarchive: { code: "provider_unavailable", detail: "gemini" } });
     // A card on the second page.
     expect(byId.get("agent-0")).toEqual({ issue: null, blocked: {} });
   });

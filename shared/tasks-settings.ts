@@ -52,7 +52,7 @@ export type DoneWindow = (typeof DONE_WINDOWS)[number];
 export const LANE_WIDTHS = ["narrow", "default", "wide"] as const;
 export type LaneWidth = (typeof LANE_WIDTHS)[number];
 
-/** `all` draws needs input, running and review; records saved as "running-and-input" read as the default, `all`. */
+/** `all` draws needs input, running and review; the default shortcut shows no counts. */
 export const SIDEBAR_COUNTS = ["all", "input-only", "none"] as const;
 export type SidebarCount = (typeof SIDEBAR_COUNTS)[number];
 
@@ -180,7 +180,7 @@ export const tasksSettingsSchema = z.object({
       showEmptyGroups: flag(true),
     })
     .catch({ doneWindow: "7d", hideSubtasks: false, laneWidth: "default", showArchived: true, showEmptyGroups: true }),
-  sidebar: z.object({ count: z.enum(SIDEBAR_COUNTS).catch("all") }).catch({ count: "all" }),
+  sidebar: z.object({ count: z.enum(SIDEBAR_COUNTS).catch("none") }).catch({ count: "none" }),
 });
 
 export type TasksSettings = z.output<typeof tasksSettingsSchema>;

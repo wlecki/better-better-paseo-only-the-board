@@ -16,8 +16,8 @@ import { DEVICE_RUNTIME_VERSION } from "./device-runtime-version";
  * host keys the record by plugin, so they all share it).
  */
 
-export const LEGACY_BOARD_KEY = "paseo/better-chat/tasks/device-board/v1";
-export const LEGACY_SIDEBAR_KEY = "paseo/better-chat/tasks/sidebar/v1";
+export const LEGACY_BOARD_KEY = "paseo/only-the-board/tasks/device-board/v1";
+export const LEGACY_SIDEBAR_KEY = "paseo/only-the-board/tasks/sidebar/v1";
 
 const recordSchema = z.object({ board: z.json().optional(), sidebar: z.json().optional() });
 export type DeviceRecord = z.output<typeof recordSchema>;
@@ -229,7 +229,7 @@ export function createDeviceSettingsAdapter(deps: DeviceSettingsDeps) {
 
 export type DeviceSettingsAdapter = ReturnType<typeof createDeviceSettingsAdapter>;
 
-const ADAPTER_KEY = `__betterPaseoDeviceSettings_r${DEVICE_RUNTIME_VERSION}`;
+const ADAPTER_KEY = `__onlyTheBoardDeviceSettings_r${DEVICE_RUNTIME_VERSION}`;
 
 /** The adapter every bundle shares, once the device store chose the device settings. */
 export function installedDeviceSettings(): DeviceSettingsAdapter | null {

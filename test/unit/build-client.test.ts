@@ -2,19 +2,10 @@ import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import ts from "typescript";
-import { build } from "esbuild";
 import { TASKS_CHUNK } from "../../server/tasks-chunk";
-import { createRequire } from "node:module";
-import { createHighlightService } from "../../server/highlight-service";
-import { HIGHLIGHT_WORKER } from "../../server/highlight-worker-source";
-import type { HighlightResponse, HighlightRequest } from "../../server/highlight-service";
 import type { ClientBuild } from "../../scripts/build-client.mjs";
-
-// The install-time build (`scripts/build-client.mjs`): the bundle without the
-// Tasks board, the board as a chunk, and no module in both; in staging, the
-// server's highlighter as one bundle and the license of everything bundled.
 
 const root = path.resolve(__dirname, "../..");
 
@@ -25,124 +16,17 @@ async function clientBuild(): Promise<ClientBuild> {
   return builtOnce;
 }
 
-/** One snippet per grammar the highlighter loads (`server/highlight-dependencies.ts`). */
-const SAMPLES: Record<string, string> = {
-  typescript: "export type A<T> = { a?: T }; const x: number = 1;",
-  tsx: "const A = () => <div className='x'>{1}</div>;",
-  javascript: "async function f() { await import('x'); return /a+b/g; }",
-  jsx: "const a = <A b={1} />;",
-  json: '{"a": [1, true, null]}',
-  shellscript: 'for f in *.ts; do echo "$f" | grep -c x; done',
-  python: "def f(x: int) -> str:\n    return f'{x!r}'",
-  diff: "--- a\n+++ b\n@@ -1 +1 @@\n-a\n+b",
-  yaml: "a: [1, 2]\nb: |\n  text",
-  markdown: "# T\n\n```ts\nconst a = 1\n```\n*x*",
-  rust: 'fn main() { let v: Vec<u8> = vec![1]; println!("{v:?}"); }',
-  go: 'package main\nfunc main() { fmt.Println("x") }',
-  html: "<div class=a><script>let x = 1</script><style>a { color: red }</style></div>",
-  css: "@media (x) { a:hover { color: #fff } }",
-  sql: "SELECT a, count(*) FROM t WHERE b > 1 GROUP BY a",
-  toml: "[a]\nb = 'c'\nd = [1, 2]",
-  docker: 'FROM node:20\nRUN npm ci\nCMD ["node"]',
-  powershell: "Get-ChildItem | Where-Object { $_.Length -gt 1 }",
-};
-
-/** Evaluates a compiled server as Paseo does and returns its `highlight.tokens` handler. */
-function installedHighlight(code: string): (input: HighlightRequest) => Promise<HighlightResponse> {
-  // Registration reads the update-check cache from PASEO_HOME and, when one is
-  // there, dials that home's daemon: register in an empty home instead.
-  const saved = process.env.PASEO_HOME;
-  const home = mkdtempSync(path.join(tmpdir(), "bp-installed-highlight-"));
-  process.env.PASEO_HOME = home;
-  try {
-    return registerHighlight(code);
-  } finally {
-    if (saved === undefined) delete process.env.PASEO_HOME;
-    else process.env.PASEO_HOME = saved;
-    rmSync(home, { recursive: true, force: true });
-  }
-}
-
-function registerHighlight(code: string): (input: HighlightRequest) => Promise<HighlightResponse> {
-  const module = { exports: {} as { default?: (server: unknown) => void } };
-  new Function("require", "module", "exports", code)(createRequire(path.join(root, "package.json")), module, module.exports);
-  const handlers = new Map<string, unknown>();
-  module.exports.default!({
-    registerSettings: () => ({ read: async () => ({ status: "invalid", revision: "test", error: "test" }), subscribe: () => () => {} }),
-    on: () => () => {}, before: () => () => {},
-    handle: (contract: { name: string }, fn: unknown) => handlers.set(contract.name, fn),
-  });
-  return handlers.get("highlight.tokens") as (input: HighlightRequest) => Promise<HighlightResponse>;
-}
-
 describe("install build", () => {
-  it("bundles the server highlighter in staging: no package left to resolve, the same grammars and tokens, every license", async () => {
-    const { installOutputs, coveredFiles } = await import("../../scripts/build-client.mjs");
-    const install = await installOutputs(root, { staging: true, built: await clientBuild() });
-    expect(install.remove).toContain("node_modules");
-    expect([...install.files.keys()].sort()).toEqual(["THIRD-PARTY-NOTICES.txt", "index.client.ts", "server/highlight-dependencies.ts", "server/highlight-worker-source.ts", "server/tasks-chunk.ts"]);
-    const highlight = install.highlight!;
-    // The client bundle's packages come from the real build inputs, not a list kept here.
-    for (const name of ["@shikijs/core@", "@shikijs/langs@", "@shikijs/themes@", "remend@", "tm-grammars@", "tm-themes@"]) {
-      expect(highlight.notices).toContain(name);
-    }
-    const covered = coveredFiles(highlight.notices);
-    for (const name of [...highlight.assets.grammars, ...highlight.assets.themes]) expect(covered.has(`${name}.json`)).toBe(true);
-    expect(highlight.assets.themes).toEqual(["github-dark-default", "github-light-default"]);
-    expect(Object.keys(SAMPLES).sort()).toEqual([...highlight.assets.grammars].sort());
-
-    // Paseo compiles the server with the generated files in place and no node_modules.
-    const generated = (file: string) => install.files.get(file)!;
-    const result = await build({
-      absWorkingDir: root, entryPoints: ["index.server.ts"], bundle: true,
-      platform: "node", format: "cjs", write: false, metafile: true,
-      external: ["@getpaseo/plugin", "@getpaseo/plugin/*", "zod"],
-      plugins: [{ name: "installed-highlight", setup(b) {
-        b.onLoad({ filter: /highlight-dependencies\.ts$/ }, () => ({ contents: generated("server/highlight-dependencies.ts"), loader: "ts" }));
-        b.onLoad({ filter: /highlight-worker-source\.ts$/ }, () => ({ contents: generated("server/highlight-worker-source.ts"), loader: "ts" }));
-      } }],
-    });
-    expect(Object.keys(result.metafile.inputs).filter((input) => input.includes("node_modules/"))).toEqual([]);
-    // Shiki is in the worker only; the server compiles the stub in its place.
-    expect(result.outputFiles[0]!.text).toContain("this install highlights in its worker");
-
-    // The installed server answers from its worker exactly as a checkout answers in-process.
-    const installed = installedHighlight(result.outputFiles[0]!.text);
-    const source = createHighlightService({ workerSource: null });
-    for (const [lang, code] of Object.entries(SAMPLES)) {
-      for (const dark of [true, false]) {
-        const expected = await source.highlight({ code, language: lang, dark });
-        expect(expected.language).toBe(lang);
-        expect(expected.lines.flat().some((token) => token.color)).toBe(true);
-        expect(await installed({ code, language: lang, dark }), `${lang} ${dark ? "dark" : "light"}`).toEqual(expected);
-      }
-    }
-  }, 120_000);
-
-  it("keeps the checkout's highlighter source and node_modules when forced outside staging", async () => {
-    const { installOutputs } = await import("../../scripts/build-client.mjs");
-    const install = await installOutputs(root, { staging: false, built: await clientBuild() });
-    expect([...install.files.keys()].sort()).toEqual(["index.client.ts", "server/tasks-chunk.ts"]);
-    expect(install.highlight).toBeNull();
-    expect(install.remove).toEqual([]);
-  }, 120_000);
-
-  it("keeps the grammar and theme licenses in step with what the highlighter bundles", async () => {
-    const { GRAMMAR_NOTICES } = await import("../../scripts/build-client.mjs");
-    const { renderGrammarNotices } = await import("../../scripts/highlight-notices.mjs");
-    expect(readFileSync(path.join(root, GRAMMAR_NOTICES), "utf8")).toBe(await renderGrammarNotices(root));
-  }, 120_000);
-
   it("keeps or removes every top-level entry of the repository on install, and keeps what Paseo reads", async () => {
     const { INSTALL_KEEP, INSTALL_PRUNE } = await import("../../scripts/build-client.mjs");
     const listed = spawnSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" });
     expect(listed.status).toBe(0);
-    const tracked = new Set(listed.stdout.split("\0").filter(Boolean).map((file) => file.split("/")[0]!));
+    const tracked = new Set(listed.stdout.split("\0").filter((file) => file && existsSync(path.join(root, file))).map((file) => file.split("/")[0]!));
     // A new top-level entry has to be put on one side.
     expect([...tracked].filter((entry) => !INSTALL_KEEP.includes(entry) && !INSTALL_PRUNE.includes(entry))).toEqual([]);
     expect(INSTALL_KEEP.filter((entry) => INSTALL_PRUNE.includes(entry))).toEqual([]);
     // What Paseo reads at runtime, and what the install writes.
-    for (const entry of [".git", "paseo-plugin.json", "package.json", "tsconfig.json", "index.server.ts", "index.client.ts", "server", "shared", "assets", "THIRD-PARTY-NOTICES.txt"]) {
+    for (const entry of [".git", "paseo-plugin.json", "package.json", "tsconfig.json", "index.server.ts", "index.client.ts", "server", "shared", "assets"]) {
       expect(INSTALL_KEEP).toContain(entry);
     }
     const manifest = JSON.parse(readFileSync(path.join(root, "paseo-plugin.json"), "utf8")) as { icon?: string; requirements: { paseo: string } };
@@ -163,7 +47,6 @@ describe("install build", () => {
   it("leaves no build in the checkout: index.client.ts would shadow the source, and the server chunk stays null", () => {
     expect(existsSync(path.join(root, "index.client.ts"))).toBe(false);
     expect(TASKS_CHUNK).toBeNull();
-    expect(HIGHLIGHT_WORKER).toBeNull();
   });
 
   it("refuses to write an entry into a checkout", () => {
@@ -184,7 +67,7 @@ describe("install build", () => {
     try {
       const checkout = path.join(realpathSync(temp), "plugins/.staging/0f8fad5b-d9cb-469f-a165-70867728950e/checkout");
       mkdirSync(checkout, { recursive: true });
-      const manifest = JSON.parse(readFileSync(path.join(root, "paseo-plugin.json"), "utf8")) as { gitFiles: string[]; icon: string };
+      const manifest = JSON.parse(readFileSync(path.join(root, "paseo-plugin.json"), "utf8")) as { gitFiles: string[]; icon: string; media: string[] };
       // Paseo includes the manifest automatically, then checks out only the selected paths.
       for (const entry of ["paseo-plugin.json", ...manifest.gitFiles]) {
         cpSync(path.join(root, entry), path.join(checkout, entry), { recursive: true });
@@ -272,7 +155,7 @@ describe("install build", () => {
       expect(readdirSync(checkout).filter((entry) => INSTALL_PRUNE.includes(entry))).toEqual([]);
       for (const entry of [
         "index.client.ts", "index.server.ts", "tsconfig.json", "package.json", manifest.icon,
-        "LICENSE", "THIRD-PARTY-NOTICES.txt", "assets/tool-marks/pinky-LICENSE.txt", "assets/tool-marks/pinky-face-large.svg",
+        "LICENSE", ...manifest.media,
       ]) {
         expect(existsSync(path.join(checkout, entry)), entry).toBe(true);
       }
@@ -281,6 +164,79 @@ describe("install build", () => {
     }
   }, 120_000);
 
+  it("keeps the reconnect bundle small and leaves chat features out of both builds", async () => {
+    const built = await clientBuild();
+    // The listing compares the minified main bundle with Better Paseo at fbf7c68.
+    const original = 1_416_667;
+    expect(Buffer.byteLength(built.main)).toBeLessThan(original * 0.065);
+    const paths = [...built.mainInputs, ...built.chunkInputs];
+    expect(paths.filter((file) => /^(?:client\/(?:live-renderers|timeline-order|tools\/(?:classify|summarize)|markdown\/|translation\/|details\/.*file-panel|chat-|plugin-update-indicator)|node_modules\/)/.test(file))).toEqual([]);
+  });
+
+  it("uses the built board once across two connections", async () => {
+    const { main, chunk, chunkId } = await clientBuild();
+    const { CHUNK_CACHE } = await import("../../client/tasks/chunk/remote-chunk");
+    const modules: Record<string, unknown> = {
+      "@getpaseo/plugin": await import("@getpaseo/plugin"),
+      "@getpaseo/plugin/client": {},
+      "@getpaseo/plugin/client/ui": { Modal: { Content: "ModalContent" } },
+      "react": await import("react"),
+      "react/jsx-runtime": await import("react/jsx-runtime"),
+      "react-native": await import("./helpers/rn-mock"),
+      "zod": await import("zod"),
+    };
+    const hostRequire = (name: string) => {
+      if (!(name in modules)) throw new Error("Missing host module " + name);
+      return modules[name];
+    };
+    const cache = globalThis as Record<string, unknown>;
+    delete cache[CHUNK_CACHE];
+    let fetches = 0;
+    try {
+      for (let connection = 0; connection < 2; connection++) {
+        const bundle = { exports: {} as { default?: (host: unknown) => () => void } };
+        new Function("require", "module", "exports", main)(hostRequire, bundle, bundle.exports);
+        const ids = new Set<string>();
+        const add = ({ id }: { id: string }) => {
+          ids.add(id);
+          return () => ids.delete(id);
+        };
+        let open: (() => void) | undefined;
+        let screen: string | undefined;
+        const stop = bundle.exports.default!({
+          addSettingsScreen: add,
+          addScreen: add,
+          addSidebarHeaderItem: add,
+          addCommandCenterItem(item: { id: string; onSelect(context: unknown): void }) {
+            open = () => item.onSelect({ openScreen: ({ screenId }: { screenId: string }) => { screen = screenId; } });
+            return add(item);
+          },
+          async rpc({ name }: { name: string }, input: { id?: string }) {
+            if (name === "tasks.chunk") {
+              fetches++;
+              return { code: input.id === chunkId ? chunk : null };
+            }
+            return { status: "ready", revision: "1", values: { enabled: true } };
+          },
+        });
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          expect(ids).toEqual(new Set(["tasks-settings", "tasks", "open-tasks"]));
+          open!();
+          expect(screen).toBe("tasks");
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          expect((cache[CHUNK_CACHE] as { id?: string } | undefined)?.id).toBe(chunkId);
+          expect(fetches).toBe(1);
+        } finally {
+          stop();
+        }
+        expect(ids.size).toBe(0);
+      }
+    } finally {
+      delete cache[CHUNK_CACHE];
+    }
+  });
+
   it("splits the Tasks board off, shares every module both sides need, and copies none", async () => {
     const { clientEntry, chunkModule } = await import("../../scripts/build-client.mjs");
     const built = await clientBuild();
@@ -288,9 +244,8 @@ describe("install build", () => {
       "client/tasks/board/board-screen.tsx",
       "client/tasks/data/index.ts",
       "client/tasks/cards/task-card.tsx",
-      // Better Paseo's settings page and its text ride in the chunk too.
       "client/settings-page.tsx",
-      "client/settings-preview.tsx",
+      "client/tasks/settings/board-preview.tsx",
       "client/i18n/settings-page-strings.ts",
     ]) {
       expect(built.mainInputs.has(file)).toBe(false);
@@ -306,7 +261,7 @@ describe("install build", () => {
     const missing: string[] = [];
     const requiredFiles = new Set<string>();
     // Read property accesses as code: a minified alias such as `zh` can also
-    // occur inside a URL string (`README-zh.md`).
+    // occur inside a string.
     const accesses = new Map<string, Set<string>>();
     const visit = (node: ts.Node) => {
       if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
@@ -356,57 +311,5 @@ describe("shared names", () => {
     expect(names.get("w.ts")).toBe("*");
     expect(names.get("v.ts")).toEqual(new Set());
     expect(names.get("u.ts")).toEqual(new Set(["quoted"]));
-  });
-});
-
-describe("third-party notices", () => {
-  const temp = mkdtempSync(path.join(tmpdir(), "bp-notices-"));
-  afterAll(() => rmSync(temp, { recursive: true, force: true }));
-  const write = (file: string, text: string) => {
-    mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, text);
-  };
-  const pkg = (dir: string, name: string, license?: [string, string]) => {
-    write(path.join(dir, "package.json"), JSON.stringify({ name, version: "1.0.0" }));
-    write(path.join(dir, "index.js"), "export {};");
-    if (license) write(path.join(dir, license[0]), license[1]);
-  };
-  const plugin = path.join(temp, "plugin");
-  pkg(path.join(plugin, "node_modules/a"), "a", ["LICENSE", "license of a"]);
-  pkg(path.join(plugin, "node_modules/a/node_modules/b"), "b", ["LICENSE-MIT", "license of b"]);
-  pkg(path.join(plugin, "node_modules/@s/c"), "@s/c", ["licence.md", "license of c"]);
-  pkg(path.join(plugin, "node_modules/bare"), "bare");
-  write(path.join(plugin, "server/own.ts"), "export {};");
-  write(path.join(temp, "elsewhere/loose.js"), "export {};");
-  // A checkout whose node_modules is a link to another's, as `npm link` or a shared tree leaves it.
-  const linked = path.join(temp, "linked");
-  mkdirSync(linked);
-  symlinkSync(path.join(plugin, "node_modules"), path.join(linked, "node_modules"), "junction");
-
-  it("credits each file to its innermost package, through links, and skips the plugin's own source", async () => {
-    const { collectNotices, packageOf } = await import("../../scripts/build-client.mjs");
-    expect(packageOf(plugin, "server/own.ts")).toBeNull();
-    expect(packageOf(plugin, "(disabled):fs")).toBeNull();
-    expect(packageOf(plugin, "bc-tasks-shared:bc-tasks-shared")).toBeNull();
-    expect(packageOf(plugin, "node_modules/a/node_modules/b/index.js")?.name).toBe("b");
-    expect(collectNotices(plugin, ["node_modules/a/index.js", "node_modules/a/node_modules/b/index.js", "node_modules/@s/c/index.js", "server/own.ts"]))
-      .toEqual(["@s/c@1.0.0\nlicense of c", "a@1.0.0\nlicense of a", "b@1.0.0\nlicense of b"]);
-    expect(collectNotices(linked, ["node_modules/a/index.js"])).toEqual(["a@1.0.0\nlicense of a"]);
-  });
-
-  it("fails rather than leave a bundled package out", async () => {
-    const { collectNotices } = await import("../../scripts/build-client.mjs");
-    expect(() => collectNotices(plugin, ["node_modules/bare/index.js"])).toThrow("missing license for bare");
-    expect(() => collectNotices(plugin, ["../elsewhere/loose.js"])).toThrow("cannot tell which package");
-    expect(() => collectNotices(plugin, ["node_modules/gone/index.js"])).toThrow("bundled input not found");
-  });
-
-  it("reads which grammar and theme files a NOTICE covers", async () => {
-    const { coveredFiles } = await import("../../scripts/build-client.mjs");
-    const { noticeSections } = await import("../../scripts/highlight-notices.mjs");
-    const rule = "=".repeat(40);
-    const notice = `HEADER\n${rule}\nFiles:   a.json, b.json\nLicense: x\n${"-".repeat(40)}\nMIT A\n${rule}\nFiles:   c.json\n---\nMIT C\n`;
-    expect(noticeSections(notice).map((section) => section.files)).toEqual([["a.json", "b.json"], ["c.json"]]);
-    expect([...coveredFiles(notice)]).toEqual(["a.json", "b.json", "c.json"]);
   });
 });

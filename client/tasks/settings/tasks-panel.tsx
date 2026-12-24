@@ -36,13 +36,12 @@ import { useTasksLanguage } from "../i18n";
 import { PREVIEW_LANES_MAX_HEIGHT, TasksBoardPreview } from "./board-preview";
 import { TASKS_SETTINGS_STRINGS, type TasksSettingsStrings } from "./strings";
 import { dismissEnabledNotice, useTasksForm, type TasksForm } from "./use-tasks-form";
-import { TitleGenerationSettings } from "./title-generation";
 import { HiddenCount, hiddenExampleCard } from "../board/hidden-count";
 import { FieldPreview } from "./field-preview";
 import { OpenTasksShortcut } from "./open-shortcut";
 
 /**
- * The Tasks half of Better Paseo's settings page: the switch, the preview
+ * The board settings page includes the switch, the preview
  * of the board, and every option of it. It edits the host's Tasks settings
  * through `useTasksForm`: board layout preferences stay on
  * the device, while the shared enable switch updates the sidebar at once.
@@ -156,11 +155,7 @@ function EnabledRow({ form, strings, look }: { form: TasksForm; strings: TasksSe
 
 type PreviewDevice = "desktop" | "mobile";
 
-/**
- * The preview in its frame: a title, what it shows, the board. On a wide
- * page a Desktop / Mobile switch, as the chat preview has, draws the board
- * as a phone does in a phone-wide frame; on a phone it is the phone's already.
- */
+// A wide settings page can preview the mobile layout too.
 function PreviewCard(props: {
   look: PageLook;
   theme: PluginTheme;
@@ -582,13 +577,12 @@ export function TasksSettingsPanel({ look, theme, side, hostId, layout }: { look
       <PreviewCard look={look} theme={theme} values={values} titleLines={titleLines} strings={strings} language={language} hostId={hostId} />
       {side ? (
         <View style={styles.columns}>
-          <View style={styles.column}>{cards}{board}</View>
-          <View style={styles.column}><TitleGenerationSettings look={look} />{reset}</View>
+          <View style={styles.column}>{cards}</View>
+          <View style={styles.column}>{board}{reset}</View>
         </View>
       ) : (
         <>
           {cards}
-          <TitleGenerationSettings look={look} />
           {board}
           {reset}
         </>

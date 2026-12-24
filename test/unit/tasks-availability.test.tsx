@@ -120,11 +120,12 @@ describe("board availability checks", () => {
     } finally { report.mockRestore(); }
   });
 
-  it("reads only the card whose fields changed and retains the periodic deadline", async () => {
+  it("rechecks provider changes, ignores model changes and keeps the periodic deadline", async () => {
     await act(async () => { tree = TestRenderer.create(<Harness tasks={sizedFixture(3)} visible />); });
     await act(async () => { await vi.advanceTimersByTimeAsync(TASK_AVAILABILITY_REFRESH_MS - 1); });
     rpc.load.mockClear();
     const changed = sizedFixture(3);
+    changed.byId.set("agent-0", { ...changed.byId.get("agent-0")!, model: "another-model" });
     changed.byId.set("agent-1", { ...changed.byId.get("agent-1")!, provider: "other" });
     await act(async () => tree.update(<Harness tasks={changed} visible />));
     expect(rpc.load.mock.calls[0]![0]).toEqual({ agentIds: ["agent-1"] });

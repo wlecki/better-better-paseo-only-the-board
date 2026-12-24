@@ -1,6 +1,5 @@
 import type { PaseoApi } from "@getpaseo/client";
-import { usePaseo } from "@getpaseo/plugin/client";
-import { useRpc } from "../../debug/use-rpc";
+import { useRpc, usePaseo } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { useCallback, useEffect, useInsertionEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, Platform } from "react-native";

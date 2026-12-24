@@ -1,4 +1,4 @@
-import { pluginRoot } from "../../components/focus-ring";
+import { pluginRoot } from "../../components/text-selection";
 import React, { useContext, useRef, useState } from "react";
 import { Modal, Pressable, StyleSheet, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";

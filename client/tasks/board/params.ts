@@ -126,7 +126,7 @@ export function isEmptyParams(params: PluginScreenParams | null | undefined): bo
 export function restoreBoardRoute(hostId: string, route: PluginScreenParams | null | undefined): BoardParams {
   const key = JSON.stringify(encodeBoardParams(decodeBoardParams(route)));
   try {
-    const raw = typeof sessionStorage === "undefined" ? null : sessionStorage.getItem(`better-paseo/tasks/route/${hostId}`);
+    const raw = typeof sessionStorage === "undefined" ? null : sessionStorage.getItem(`only-the-board/tasks/route/${hostId}`);
     if (raw) {
       const saved = JSON.parse(raw) as { route: string; params: PluginScreenParams };
       if (saved.route === key) return decodeBoardParams(saved.params);
@@ -139,7 +139,7 @@ export function restoreBoardRoute(hostId: string, route: PluginScreenParams | nu
 
 export function rememberBoardRoute(hostId: string, route: PluginScreenParams | null | undefined, params: BoardParams): void {
   try {
-    if (typeof sessionStorage !== "undefined") sessionStorage.setItem(`better-paseo/tasks/route/${hostId}`, JSON.stringify({
+    if (typeof sessionStorage !== "undefined") sessionStorage.setItem(`only-the-board/tasks/route/${hostId}`, JSON.stringify({
       route: JSON.stringify(encodeBoardParams(decodeBoardParams(route))),
       params: encodeBoardParams({ ...params, hideSubtasks: null }),
     }));

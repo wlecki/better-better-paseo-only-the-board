@@ -1,12 +1,9 @@
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { clearTimeout as clearNodeTimeout, setTimeout as setNodeTimeout } from "node:timers";
-import type { PaseoAgentRefetchResult, PaseoApi, PaseoProviderModelsResult, PaseoWorkspace } from "../paseo-types";
-import type { PluginSettings } from "@getpaseo/plugin/server";
+import type { PaseoAgentRefetchResult, PaseoApi, PaseoWorkspace } from "../paseo-types";
 import { type TaskAvailability, type TaskIssue, unavailableTask } from "../../shared/task-availability";
-import { titleGenerationSettingsSchema } from "../../shared/title-generation";
 import type { HostDaemon } from "./provider-subagents";
-import { helperRestrictionsFor } from "../helper-restrictions";
 
 export async function taskDirectoryIssue(cwd: string): Promise<TaskIssue | null> {
   try {
@@ -101,7 +98,7 @@ async function inspectArchivedWorkspaces(ids: string[], connect: () => Promise<R
   }
 }
 
-export function createTaskAvailability(settings: PluginSettings<typeof titleGenerationSettingsSchema>, canRename: () => boolean, canUnarchive: () => Promise<boolean>, connect: () => Promise<RecoveryDaemon | null>) {
+export function createTaskAvailability(canRename: () => boolean, canUnarchive: () => Promise<boolean>, connect: () => Promise<RecoveryDaemon | null>) {
   type Round = { deadline: number; expires: number; read: Promise<Map<string, PaseoAgentRefetchResult> | null>; timer?: NodeJS.Timeout; users: number; failed: boolean };
   const hosts = new WeakMap<PaseoApi, Map<string, Round>>();
   const agentsForRound = async (paseo: PaseoApi, roundId: string) => {
@@ -162,8 +159,7 @@ export function createTaskAvailability(settings: PluginSettings<typeof titleGene
     return { agents: await active.read, release };
   };
   return async (paseo: PaseoApi, agentIds: string[], roundId?: string) => {
-    const [config, providers, unarchive] = await Promise.all([settings.read(), paseo.providers.snapshot(), canUnarchive()]);
-    const catalogs = new Map<string, Promise<Pick<PaseoProviderModelsResult, "error" | "models">>>();
+    const [providers, unarchive] = await Promise.all([paseo.providers.snapshot(), canUnarchive()]);
     const entries = [];
     // Resolve every agent's workspace id before reading workspace pages. Missing
     // list entries are read by id, including agents archived during paging.
@@ -180,7 +176,6 @@ export function createTaskAvailability(settings: PluginSettings<typeof titleGene
     const workspaceIds = new Set(placements.flatMap(({ placement }) => placement.workspaceId ? [placement.workspaceId] : []));
     const workspaces = await listTaskWorkspaces(paseo, workspaceIds);
     const recoveries = await inspectArchivedWorkspaces([...workspaceIds].filter((id) => !workspaces.has(id)), connect);
-    // Cards share provider catalogs within this batch.
     for (const { agentId, source, placement: { workspaceId, ...placed } } of placements) {
       const { issue, archivedWorkspaceId } = workspaceId ? workspaceState(source!.agent.cwd, workspaceId, workspaces.get(workspaceId) ?? null, placed.issue) : placed;
       if (issue || !source) {
@@ -201,33 +196,12 @@ export function createTaskAvailability(settings: PluginSettings<typeof titleGene
         continue;
       }
       const blocked: TaskAvailability["blocked"] = {};
-      if (!canRename()) blocked.rename = blocked.autoTitle = { code: "unsupported", detail: null };
+      if (!canRename()) blocked.rename = { code: "unsupported", detail: null };
       if (!unarchive) blocked.unarchive = { code: "unsupported", detail: null };
       if (!blocked.unarchive && !providers.entries.some((entry) => entry.provider === source.agent.provider && entry.enabled && entry.status === "ready")) {
         blocked.unarchive = { code: "provider_unavailable", detail: source.agent.provider };
       }
-      if (!blocked.autoTitle) {
-        if (config.status !== "ready" || config.values.customModel && (!config.values.provider || !config.values.model)) {
-          blocked.autoTitle = { code: "title_settings_invalid", detail: null };
-        } else {
-          const provider = config.values.customModel ? config.values.provider : source.agent.provider;
-          const model = config.values.customModel ? config.values.model : source.agent.model;
-          const entry = providers.entries.find((candidate) => candidate.provider === provider && candidate.enabled && candidate.status === "ready");
-          if (!entry) {
-            blocked.autoTitle = { code: "provider_unavailable", detail: provider };
-          } else if (config.values.customModel && entry.modes && !helperRestrictionsFor(provider, entry.modes).supported) {
-            // Without listed modes the generator reads them itself and reports the same code.
-            blocked.autoTitle = { code: "provider_unrestricted", detail: provider };
-          } else if (!model) {
-            blocked.autoTitle = { code: "model_unavailable", detail: null };
-          } else {
-            if (!catalogs.has(provider)) catalogs.set(provider, paseo.providers.listModels(provider).catch((error: unknown) => ({ error: error instanceof Error ? error.message : String(error) })));
-            const catalog = await catalogs.get(provider)!;
-            if (catalog.error || !catalog.models?.some((entry) => entry.id === model && entry.isSelectable !== false)) blocked.autoTitle = { code: "model_unavailable", detail: catalog.error ?? model };
-          }
-        }
-      }
-      entries.push({ agentId, availability: { issue: blocked.rename ?? blocked.autoTitle ?? blocked.unarchive ?? null, blocked } });
+      entries.push({ agentId, availability: { issue: blocked.rename ?? blocked.unarchive ?? null, blocked } });
     }
     return { entries };
   };

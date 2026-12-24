@@ -84,7 +84,7 @@ export function useTasksSettings(hostId: string): TasksSettings | null {
 }
 
 /**
- * Opens the Tasks half of Better Paseo's settings page; set by
+ * Opens board settings. Set by
  * `contribute.tsx`, since screen props carry no way to open settings.
  */
 let settingsOpener: (() => void) | null = null;

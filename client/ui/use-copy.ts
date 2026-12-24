@@ -4,7 +4,7 @@
  * Always the SDK's `copyText`, which works on every platform and rejects when
  * the clipboard is unavailable or denied — unlike the browser clipboard API, which
  * does nothing on native and was reported as success anyway. Every copy
- * confirms with a toast, in the settings page's language; a button's own
+ * confirms with a toast, in the host language; a button's own
  * icon also turns into a check for 1.2 s. A failure is always a toast, and
  * never shows the check.
  */
@@ -15,7 +15,7 @@ import {
   type CopyController,
   type CopyOptions,
 } from "./copy-controller";
-import { getEnhancerPreferences } from "../preferences";
+import { resolveTasksLanguage } from "../tasks/i18n";
 import { copiedToast, toolbarLabel } from "../i18n/toolbar-strings";
 
 export type { CopyFeedback, CopyOptions } from "./copy-controller";
@@ -35,13 +35,13 @@ export function useCopy(): {
   if (controllerRef.current === null) {
     controllerRef.current = createCopyController({
       copyText,
-      // In the settings page's language, read when the toast is shown.
+      // In the host language, read when the toast is shown.
       toast: {
         show: (message, label) => {
-          const language = getEnhancerPreferences().language;
+          const language = resolveTasksLanguage();
           toastRef.current.show(label ? copiedToast(label, language) : toolbarLabel(message, language));
         },
-        error: (message) => toastRef.current.error(toolbarLabel(message, getEnhancerPreferences().language)),
+        error: (message) => toastRef.current.error(toolbarLabel(message, resolveTasksLanguage())),
       },
       onCopiedChange: setCopied,
       setTimer: (callback, ms) => setTimeout(callback, ms),

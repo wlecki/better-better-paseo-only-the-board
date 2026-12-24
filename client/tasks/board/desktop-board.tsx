@@ -3,9 +3,9 @@ import { Animated, Dimensions, findNodeHandle, PanResponder, Platform, Pressable
 import { FlatList, Icon, Modal } from "@getpaseo/plugin/client/ui";
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { TaskText as Text, HOST_FONT as F, HOST_LINE, laneTitle, TasksTypography, TasksTypographyScale, useTasksFontScale, taskControlHeight } from "../typography";
+import { TaskText as Text, HOST_FONT as F, laneTitle, TasksTypography, TasksTypographyScale, useTasksFontScale, taskControlHeight } from "../typography";
 import { StatusIcon, taskTokens, type CardCallbacks } from "../cards";
-import { LANE_ORDER, LANE_STATUS, hostKeyOf, isHistoryLane, openOnHost, searchMessageKey, taskKey, taskKeyOn, type LaneId, type LaneModel, type TaskCard, type TaskHost } from "../model";
+import { LANE_ORDER, LANE_STATUS, hostKeyOf, isHistoryLane, openOnHost, searchMessageKey, taskKeyOn, type LaneId, type LaneModel, type TaskCard, type TaskHost } from "../model";
 
 import { useReducedMotion } from "../../ui/use-reduced-motion";
 import { holdHostGestures } from "../../ui/hold-host-gestures";
@@ -28,7 +28,6 @@ import { BoardNavigationHandlers, hostOwnsNavigation, isBoardMoveKey, useBoardNa
 import { menuChrome } from "../../ui/menu/menu-model";
 import { DetailsSidebar } from "./details-sidebar";
 import { selectedCard, selectionReady, useSelectionGone } from "./selected-card";
-import { SidebarFileBleed } from "../../details/file-preview";
 import { BoardTips, tipProps } from "../cards/card-hints";
 import { LaneMotionLayer, LaneMotionProvider, scrollNode, useLaneCovered, useLaneMotion, useLaneTarget } from "./lane-motion";
 import { laneChurn } from "./lane-motion-plan";
@@ -145,7 +144,7 @@ function onScrollbar(target: unknown, pageX: number, pageY: number): boolean {
  * or selected card with no menu open. Enter stays the board's Open; H/J/K/L
  * move, so no card row takes them.
  */
-const CARD_MENU_KEYS = new Set(["r", "t", "o", "b", "i", "c", "w", "p", "f", "s", "u", "n", "a"]);
+const CARD_MENU_KEYS = new Set(["r", "o", "b", "i", "c", "w", "p", "f", "s", "u", "n", "a"]);
 
 /** The desktop board (prototype 01): the bars, then four lanes (five with archived) that scroll sideways when they do not fit, and the details sidebar. */
 export function DesktopBoard(props: {
@@ -593,8 +592,6 @@ export function DesktopBoard(props: {
   // while the board is on screen and focus is not somewhere else in the app.
   useEffect(() => {
     if (Platform.OS !== "web" || typeof document === "undefined" || !board.visible) return;
-    const chatPanelOpen = () => (rootRef.current as unknown as HTMLElement | null)
-      ?.querySelector?.('[data-bcdetailchat] [data-testid="details-layer"]');
     const onKey = (event: KeyboardEvent, ownsActivation = false) => {
       if (event.metaKey || event.ctrlKey || event.altKey || (event.defaultPrevented && !ownsActivation)) return;
       if (isBoardMoveKey(event.key) && (hostOwnsNavigation() || event.isComposing)) return;
@@ -625,7 +622,6 @@ export function DesktopBoard(props: {
       }
       // Enter and Space on toolbar/sidebar/inner-card controls belong to those controls.
       if ((event.key === "Enter" || event.key === " ") && active && active !== document.body && active !== root && !domCardId) return;
-      if ((event.key === "Escape" || event.key === "Backspace") && chatPanelOpen()) return;
       if (event.key === "Escape" && now.menu) {
         setMenu(null);
         event.preventDefault();
@@ -636,16 +632,8 @@ export function DesktopBoard(props: {
         event.preventDefault();
         return;
       }
-      if (now.open && (event.key === "Escape" || event.key === "Backspace")) {
+      if (now.open && event.key === "Escape") {
         if (event.isComposing || event.repeat || event.shiftKey) return;
-        if (event.key === "Backspace" && (now.menu || now.searchExpanded || root?.querySelector('[data-testid="sidebar-file-panel"]'))) return;
-        const back = root?.querySelector<HTMLElement>('[data-testid="detail-chat-back"]');
-        if (back) {
-          event.preventDefault();
-          back.click();
-          return;
-        }
-        if (event.key === "Backspace") return;
         const step = escapeStep(now.selection, now.floating);
         if (step) {
           event.preventDefault();
@@ -722,7 +710,7 @@ export function DesktopBoard(props: {
     };
     // Esc reaches us before TextInput stops it from bubbling.
     const onCaptureKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.metaKey || event.ctrlKey || event.altKey || chatPanelOpen()) return;
+      if (event.key !== "Escape" || event.metaKey || event.ctrlKey || event.altKey) return;
       const root = rootRef.current as unknown as HTMLElement | null;
       if (root?.querySelector?.('[data-testid="task-card-menu"]')) return;
       const active = document.activeElement as HTMLElement | null;
@@ -1350,8 +1338,7 @@ function SidebarColumn(props: {
       {Platform.OS !== "web" ? <TabletSidebarEdge border={dragging ? props.theme.colors.accent : props.theme.colors.border} surface={props.theme.colors.surface0}
         isDark={taskTokens(props.theme).isDark} shadow testID="tasks-sidebar" /> : null}
       {handle}
-      {/* A file the details open covers the column edge to edge; the handle stays above it. */}
-      <SidebarFileBleed insets={pad}>{props.children}</SidebarFileBleed>
+      {props.children}
     </Animated.View>
   );
   return (
@@ -1502,7 +1489,7 @@ function FloatingSidebar(props: {
             <View pointerEvents="none" testID="floating-sidebar-grabber" style={{ width: 3, height: 36, borderRadius: 2, backgroundColor: dragging ? props.theme.colors.accent : props.theme.colors.foregroundMuted, opacity: dragging ? 1 : 0.45 }} />
           </View>
         ) : null}
-        <SidebarFileBleed insets={{ left, right, inPlace: true }}>{props.children}</SidebarFileBleed>
+        {props.children}
       </Animated.View>
     </Animated.View>
   );

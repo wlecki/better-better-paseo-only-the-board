@@ -46,7 +46,7 @@ interface Hub {
   boards: number;
 }
 
-const HUB_KEY = "__betterPaseoHostAppearanceHub_v4";
+const HUB_KEY = "__onlyTheBoardHostAppearanceHub_v4";
 
 function hub(): Hub {
   const holder = globalThis as Record<string, unknown>;

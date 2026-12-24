@@ -1,4 +1,3 @@
-import { TextUpdateDot } from "./ui/text-update-dot";
 import React, { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { radiusV2, space, type ExtendedThemeTokens } from "./components/theme-tokens";
@@ -10,7 +9,7 @@ import type { SettingsStrings } from "./i18n/settings-page-strings";
 /**
  * The settings page's controls, drawn the way Paseo draws its own settings:
  * sections of label-and-control rows, a switch, a segmented control and a
- * plain button. Shared by the chat options and the Tasks board options.
+ * plain button.
  */
 
 /** The width of the settings previews' phone frame: a phone's, in points, padding included. */
@@ -87,7 +86,7 @@ export function Segmented<T extends string>({
   wrap = false,
 }: {
   value: T | null;
-  options: ReadonlyArray<{ value: T; label: string; badge?: string }>;
+  options: ReadonlyArray<{ value: T; label: string }>;
   contentWidth?: boolean;
   wrap?: boolean;
   onChange(value: T): void;
@@ -114,7 +113,7 @@ export function Segmented<T extends string>({
             accessibilityRole="radio"
             accessibilityState={{ selected, checked: selected }}
             aria-checked={selected}
-            accessibilityLabel={option.badge ? `${option.label}, ${option.badge}` : option.label}
+            accessibilityLabel={option.label}
             hitSlop={compact ? { top: 6, bottom: 6 } : undefined}
             onPress={() => onChange(option.value)}
             style={[
@@ -140,7 +139,6 @@ export function Segmented<T extends string>({
               >
                 {option.label}
               </Text>
-              {option.badge ? <TextUpdateDot testID="update-badge" /> : null}
             </View>
           </Pressable>
         );
@@ -158,7 +156,6 @@ export function PlainButton({
   disabled = false,
   square = false,
   loading = false,
-  updateBadge = false,
 }: {
   label: string;
   onPress(): void;
@@ -167,7 +164,6 @@ export function PlainButton({
   disabled?: boolean;
   square?: boolean;
   loading?: boolean;
-  updateBadge?: boolean;
 }) {
   const { tokens } = look;
   const labelText = <Text style={[styles.plainLabel, settingsTextStyle(tokens, -1), { color: tokens.foregroundMuted, fontFamily: tokens.fontUi }]}>{label}</Text>;
@@ -191,10 +187,7 @@ export function PlainButton({
       ]}
     >
       {loading ? <ActivityIndicator size="small" color={tokens.foregroundMuted} accessible={false} /> : null}
-      {updateBadge ? <View>
-        {labelText}
-        <TextUpdateDot testID="version-item-update-dot" />
-      </View> : labelText}
+      {labelText}
     </Pressable>
   );
 }

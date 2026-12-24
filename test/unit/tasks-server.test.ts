@@ -892,7 +892,7 @@ describe("Tasks server parent origins", () => {
     };
     const server = {
       registerSettings(definition: { id: string }) {
-        if (definition.id !== "tasks") return { read: async () => ({ status: "ready", revision: "1", values: {} }), subscribe: () => () => {} };
+        expect(definition.id).toBe("tasks");
         return {
           read: async () => current,
           subscribe(listener: (state: SettingsState) => void) {
@@ -992,7 +992,7 @@ describe("Tasks server parent origins", () => {
         const response = await Promise.race([pending, new Promise((resolve) => setImmediate(() => resolve("blocked")))]);
         release();
         expect(response).toEqual({ reads: [], unreads: [], origins: { version: "p1", origins: [] }, [field]: null });
-        expect(error).toHaveBeenCalledWith("[better-paseo] tasks.sync", field, expect.any(Error));
+        expect(error).toHaveBeenCalledWith("[only-the-board] tasks.sync", field, expect.any(Error));
       }
     } finally {
       vi.useRealTimers();
@@ -1025,7 +1025,7 @@ describe("Tasks server parent origins", () => {
       const read = vi.fn(() => new Promise<SettingsState>((resolve) => { resolveRead = resolve; }));
       const server = {
         registerSettings(definition: { id: string }) {
-          if (definition.id !== "tasks") return { read: async () => ({ status: "ready", revision: "1", values: {} }), subscribe: () => () => {} };
+          expect(definition.id).toBe("tasks");
           return {
             read,
             subscribe(listener: (state: SettingsState) => void) {
@@ -1065,7 +1065,7 @@ describe("Tasks server parent origins", () => {
       let resolveRead!: (state: SettingsState) => void;
       const server = {
         registerSettings(definition: { id: string }) {
-          if (definition.id !== "tasks") return { read: async () => ({ status: "ready", revision: "1", values: {} }) };
+          expect(definition.id).toBe("tasks");
           return { read: () => new Promise<SettingsState>((resolve) => { resolveRead = resolve; }) };
         },
         on(name: string, hook: Hook) { hooks.set(name, hook); return () => {}; },
@@ -1092,7 +1092,7 @@ describe("Tasks server parent origins", () => {
       let mode: "off" | "on" | "throw" = "off";
       const server = {
         registerSettings(definition: { id: string }) {
-          if (definition.id !== "tasks") return { read: async () => ({ status: "ready", revision: "1", values: {} }) };
+          expect(definition.id).toBe("tasks");
           return {
             read: async () => {
               if (mode === "throw") throw new Error("transient");

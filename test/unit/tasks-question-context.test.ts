@@ -82,7 +82,9 @@ describe("question context", () => {
 
   it("lets the details show the note only when their latest reply is another message", () => {
     const note = { state: "ready" as const, text: "Plan", timestamp: "t1" };
-    expect(detailsShowNote(note, { state: "ready", timestamp: "t1" })).toBe(false);
+    expect(detailsShowNote(note, { state: "ready", timestamp: "t1", text: "Plan" })).toBe(false);
+    expect(detailsShowNote(note, { state: "ready", timestamp: "t1", text: "Only the last paragraph" })).toBe(true);
+    expect(detailsShowNote({ state: "error" }, { state: "ready", timestamp: "t1" })).toBe(false);
     expect(detailsShowNote(note, { state: "ready", timestamp: "t2" })).toBe(true);
     expect(detailsShowNote(note, { state: "none" })).toBe(true);
     expect(detailsShowNote(note, { state: "loading" })).toBe(false);

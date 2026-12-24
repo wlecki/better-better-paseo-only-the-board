@@ -15,12 +15,15 @@
  *   to CSS, so it gets a real stack with CJK fallbacks at the end.
  */
 
-import {
-  BLOCK_FONT_SIZE_DEFAULT,
-  BLOCK_FONT_SIZE_MIN,
-  clampBlockFontSize,
-} from "../../../shared/preferences-settings";
 import { appearanceMonoStack, type HostAppearance } from "./host-appearance-shim";
+
+const BLOCK_FONT_SIZE_MIN = 9;
+const BLOCK_FONT_SIZE_MAX = 20;
+const BLOCK_FONT_SIZE_DEFAULT = 13;
+
+function clampBlockFontSize(value: number): number {
+  return Math.min(BLOCK_FONT_SIZE_MAX, Math.max(BLOCK_FONT_SIZE_MIN, Math.round(value)));
+}
 
 export type TypographyPlatform = "ios" | "android" | "web";
 

@@ -41,9 +41,9 @@ describe.skipIf(!paseoBin())("lanes through real turns", () => {
       await setup.close();
     }
     await daemon.restart();
-    connection = await connect(daemon.host, "better-paseo-integration-board");
+    connection = await connect(daemon.host, "only-the-board-integration-board");
     // Another device: reads and stops land on the board from outside, as from a phone.
-    other = await connect(daemon.host, "better-paseo-integration-other");
+    other = await connect(daemon.host, "only-the-board-integration-other");
     board = await mountBoard(connection.api);
     await board.until((current) => expect(current.ready).toBe(true));
   }, 600_000);

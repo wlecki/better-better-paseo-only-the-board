@@ -1,7 +1,6 @@
 import { formatFullStamp } from "../../client/ui/time";
 import { hoverFill } from "../../client/tasks/hover-fill";
 import { actionIconOnly } from "../../client/tasks/cards/action-row";
-import { nativeProseText } from "./helpers/native-prose-text";
 /**
  * The Tasks board's cards: status icons, row collapse per density preset,
  * phone tiers, the context thresholds, Stop's confirm state, and the
@@ -53,16 +52,13 @@ vi.mock("../../client/components/open-link", () => opened);
 const daemonHome = vi.hoisted(() => ({ value: "/Users/dev" }));
 vi.mock("../../client/state/home-directory", () => ({ useHomeDirectory: () => daemonHome.value }));
 
-const folder = vi.hoisted(() => ({
-  reveal: vi.fn<(_input: { cwd: string; path: string }) => Promise<{ revealed: string | null; error: string | null }>>(),
-  paseo: {},
-}));
+const rpc = vi.hoisted(() => vi.fn());
 const workspace = vi.hoisted(() => ({ useLayout: undefined as ReturnType<typeof vi.fn> | undefined }));
 vi.mock("@getpaseo/plugin/client", async (original) => ({
-  get useWorkspaceLayout() { return workspace.useLayout; },
   ...await original<object>(),
-  useRpc: () => folder.reveal,
-  usePaseo: () => folder.paseo,
+  get useWorkspaceLayout() { return workspace.useLayout; },
+  useRpc: () => rpc,
+  usePaseo: () => ({}),
 }));
 
 // A test can stand in for a desktop's fine pointer, which hovers.
@@ -114,7 +110,6 @@ import {
   buildTaskTokens,
   taskTokens,
   cardLayout,
-  contextTone,
   formatApprox,
   formatClockTime,
   formatDuration,
@@ -132,8 +127,6 @@ import {
 } from "../../client/tasks/cards";
 import { ICON_LIVE_AREA, SpinnerRing, statusRingHolders } from "../../client/tasks/cards/status-icon";
 import { detailColors } from "../../client/tasks/cards/detail-charts";
-import { createTitleUpdateControl } from "../../client/tasks/actions/title-update";
-import type { TitleUpdateState } from "../../shared/title-generation";
 import { TagMark } from "../../client/tasks/cards/tag-mark";
 import { resetSectionChoices } from "../../client/tasks/cards/detail-collapse";
 import { FLASH } from "../../client/tasks/board/breathing";
@@ -147,25 +140,19 @@ import { ContextRing, contextRingTone, formatSessionCost, formatTokenCount } fro
 import { CONTEXT_RING_BITMAPS } from "../../client/tasks/cards/context-ring-bitmaps";
 import { pillTint } from "../../client/tasks/cards/tokens";
 import { TASK_MONO, TasksTypography, TasksTypographyScale } from "../../client/tasks/typography";
-import { MarkdownView } from "../../client/components/markdown/markdown-view";
-import { getEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
-import { variantMetrics } from "../../client/components/markdown/render/styles";
 import { modeIcon } from "../../client/tasks/cards/mode-icons";
 import { menuChrome } from "../../client/ui/menu/cascade-menu";
 import { CardContextMenu, cardMenuSections } from "../../client/tasks/cards/card-menu";
 import { HINT_DELAY_MS } from "../../client/tasks/cards/card-hints";
 import { cardStrings } from "../../client/tasks/cards/strings";
-import { TitleLoading } from "../../client/tasks/cards/title-loading";
 import { BOARD_STRINGS } from "../../client/tasks/board/strings";
-import { BrandMark, PiMark, agentPillColors, contrastRatio, tintedPillColors } from "../../client/tasks/cards/brand-mark";
+import { BrandMark, contrastRatio } from "../../client/tasks/cards/brand-mark";
 import { permissionButtons } from "../../client/tasks/actions";
-import { providerBrand } from "../../client/components/provider-logo";
 import { seedMarkBitmaps } from "../../client/components/marks";
 import { mix, withAlpha } from "../../client/components/theme-tokens";
 import { identityColor, projectIconRadius, projectInitial, projectViewKey } from "../../client/tasks/cards/project-icon";
 import { unavailableTask } from "../../shared/task-availability";
 import { LANE_ORDER, taskKey } from "../../client/tasks/model";
-import { SidebarFilePanel } from "../../client/details/file-preview";
 
 const LIGHT = {
   colors: {
@@ -425,11 +412,11 @@ describe("unavailable task operations", () => {
 
   it("hides writes the task cannot take from the menu and drops the groups they empty", () => {
     const card = { ...sampleCards(NOW)[0]!, availability: unavailableTask({ code: "directory_missing", detail: "/removed/worktree" }) };
-    const all = { copy() {}, children: 0, open() {}, rename() {}, autoTitle() {}, archive() {}, unarchive() {}, read() {}, filters: { state: { agent: false, workspace: false, project: false }, select() {} } };
+    const all = { copy() {}, children: 0, open() {}, rename() {}, archive() {}, unarchive() {}, read() {}, filters: { state: { agent: false, workspace: false, project: false }, select() {} } };
     const keys = (sections: ReturnType<typeof cardMenuSections>) => sections.flatMap((section) => section.items.map((item) => item.key));
     const stop = vi.fn();
     const withStop = cardMenuSections(card, cardStrings("en"), { ...all, stop });
-    for (const key of ["rename", "auto-title", "archive", "unarchive", "read"]) expect(keys(withStop)).not.toContain(key);
+    for (const key of ["rename", "archive", "unarchive", "read"]) expect(keys(withStop)).not.toContain(key);
     expect(withStop.flatMap((section) => section.items).some((item) => item.disabled)).toBe(false);
     // Open, the copies, Filter and Stop stay.
     expect(keys(withStop)).toEqual(expect.arrayContaining(["open", "copy-title", "filter", "stop"]));
@@ -439,19 +426,21 @@ describe("unavailable task operations", () => {
     expect(without.map((section) => section.key)).toEqual(["open", "copy", "filter"]);
     expect(without.every((section) => section.items.length > 0)).toBe(true);
     // A subtask whose only first-group row was a write loses that group.
-    const lone = cardMenuSections({ ...card }, cardStrings("en"), { copy() {}, children: 0, rename() {}, autoTitle() {} });
+    const lone = cardMenuSections({ ...card }, cardStrings("en"), { copy() {}, children: 0, rename() {} });
     expect(lone.map((section) => section.key)).toEqual(["copy"]);
     // A healthy card keeps every row.
-    expect(keys(cardMenuSections(sampleCards(NOW)[0]!, cardStrings("en"), all))).toEqual(expect.arrayContaining(["rename", "auto-title", "archive", "unarchive", "read"]));
-    // Only a write blocked for another reason goes; the rest of the card's writes stay.
-    const titleOnly = { ...sampleCards(NOW)[0]!, availability: { issue: { code: "model_unavailable" as const, detail: "m" }, blocked: { autoTitle: { code: "model_unavailable" as const, detail: "m" } } } };
-    expect(keys(cardMenuSections(titleOnly, cardStrings("en"), all))).toEqual(expect.arrayContaining(["rename", "archive", "unarchive", "read"]));
-    expect(keys(cardMenuSections(titleOnly, cardStrings("en"), all))).not.toContain("auto-title");
+    expect(keys(cardMenuSections(sampleCards(NOW)[0]!, cardStrings("en"), all))).toEqual(expect.arrayContaining(["rename", "archive", "unarchive", "read"]));
+    // Blocking one action leaves the others available.
+    const issue = { code: "unsupported" as const, detail: "rename" };
+    const blocked = { ...sampleCards(NOW)[0]!, availability: { issue, blocked: { rename: issue } } };
+    const allowed = keys(cardMenuSections(blocked, cardStrings("en"), all));
+    expect(allowed).toEqual(expect.arrayContaining(["archive", "unarchive", "read"]));
+    expect(allowed).not.toContain("rename");
   });
 
   it("hides blocked writes while the first check runs, shows them once it passes, and keeps them hidden when unavailable", () => {
     const done = { ...sample("sample-done"), archived: undefined };
-    const all = { copy() {}, children: 0, open() {}, rename() {}, autoTitle() {}, archive() {}, read() {} };
+    const all = { copy() {}, children: 0, open() {}, rename() {}, archive() {}, read() {} };
     const menu = (availability: TaskCard["availability"]) => cardMenuSections({ ...done, availability }, cardStrings("en"), all);
     const layout = (sections: ReturnType<typeof cardMenuSections>) => sections.map((section) => `${section.key}:${section.items.map((item) => item.key).join(",")}`);
     // Checking: no greyed rows; the actions group, all writes, goes with its divider.
@@ -460,7 +449,7 @@ describe("unavailable task operations", () => {
     expect(checking.flatMap((section) => section.items).some((item) => item.disabled || item.detail)).toBe(false);
     // The check passes: the rows appear, enabled, in their groups.
     const ready = menu({ issue: null, blocked: {} });
-    expect(layout(ready)).toEqual(["open:open,rename,auto-title", "copy:copy-id,copy-title,copy-workspace,copy-project", "actions:read,archive"]);
+    expect(layout(ready)).toEqual(["open:open,rename", "copy:copy-id,copy-title,copy-workspace,copy-project", "actions:read,archive"]);
     expect(ready.flatMap((section) => section.items).every((item) => !item.disabled && item.onSelect)).toBe(true);
     // It comes back unavailable: hidden again, as during the check.
     expect(layout(menu(unavailableTask({ code: "workspace_unavailable", detail: "/removed/worktree" })))).toEqual(layout(checking));
@@ -549,102 +538,14 @@ function asKind(card: TaskCard, kind: "plan" | "mode" | "other"): TaskCard {
 
 let renderer: ReactTestRenderer | null = null;
 
-it("offers the same restore action beside a card title after the reveal", async () => {
-  const restore = vi.fn(async () => ({ ok: true, error: null }));
-  const control = createTitleUpdateControl(async () => ({ state: "done", title: "New title", previousTitle: "Original" }), undefined, restore);
-  const card = sampleCards(NOW)[0]!;
-  const tree = await render(cardElement(card, { titleUpdates: control, animated: false }));
-  await act(async () => { control.start(card.id); await Promise.resolve(); });
-  const button = hostByTestId(tree.root, `task-title-undo-${card.id}`);
-  expect(button.props.accessibilityLabel).toBe(cardStrings("zh").undoTitle);
-  const stopPropagation = vi.fn();
-  await act(async () => button.props.onPress({ stopPropagation }));
-  expect(stopPropagation).toHaveBeenCalledOnce();
-  expect(restore).toHaveBeenCalledExactlyOnceWith({ agentId: card.id, title: "New title", previousTitle: "Original" });
-});
-
-it("keeps title-generation progress and failure visible on the card after its menu closes", async () => {
-  let fail!: (error: Error) => void;
-  const control = createTitleUpdateControl(() => new Promise((_resolve, reject) => { fail = reject; }));
-  const card = sampleCards(NOW)[0]!;
-  const tree = await render(cardElement(card, { titleUpdates: control }));
-  const runningIndicators = tree.root.findAll((node) => typeof node.type === "string" && node.props.testID === "status-running").length;
-  await act(async () => control.start(card.id));
-  expect(tree.root.findAll((node) => typeof node.type === "string" && node.props.accessibilityLabel === "正在更新标题…")).toHaveLength(1);
-  const loading = hostByTestId(tree.root, "task-title-update-shimmer");
-  expect(loading.props.accessibilityState).toEqual({ busy: true });
-  expect(hostByTestId(tree.root, "task-card-title").children.join("")).toBe(card.title);
-  expect(tree.root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-title-update-loading")).toHaveLength(0);
-  expect(tree.root.findAll((node) => typeof node.type === "string" && node.props.testID === "status-running")).toHaveLength(runningIndicators);
-  await act(async () => fail(new Error("Provider offline")));
-  expect(tree.root.findAll((node) => typeof node.type === "string" && node.props.accessibilityLabel === "正在更新标题…")).toHaveLength(0);
-  expect(tree.root.find((node) => typeof node.type === "string" && node.props.testID === "task-title-update-error").children.join("")).toContain("Provider offline");
-});
-
-it("streams the generated title under the sweep and holds it until the rename reaches the card", async () => {
-  const answers: ((state: TitleUpdateState) => void)[] = [];
-  let chunk!: () => void;
-  const control = createTitleUpdateControl(() => new Promise((resolve) => { answers.push(resolve); }), (_id, onChunk) => { chunk = onChunk; return () => {}; });
-  const card = sampleCards(NOW)[0]!;
-  const tree = await render(cardElement(card, { titleUpdates: control }));
-  await act(async () => control.start(card.id));
-  await act(async () => answers.shift()!({ state: "running", helperId: "helper", text: "  Fix the\ncard " }));
-  await vi.waitFor(() => expect(tree.root.findByType(TitleLoading).props.title).toBe("Fix the card"));
-  await act(async () => chunk());
-  await vi.waitFor(() => expect(answers).toHaveLength(1));
-  await act(async () => answers.shift()!({ state: "done", title: "Fix the card title" }));
-  await vi.waitFor(() => expect(hostByTestId(tree.root, "task-card-title").children.join("")).toBe("Fix the card title"));
-  expect(tree.root.findAllByType(TitleLoading)).toHaveLength(0);
-  await act(async () => tree.update(cardElement({ ...card, title: "Renamed elsewhere" }, { titleUpdates: control })));
-  expect(control.read(card.id)).toEqual({ state: "idle" });
-  expect(hostByTestId(tree.root, "task-card-title").children.join("")).toBe("Renamed elsewhere");
-});
-
-it("finishes revealing before releasing an archived card's final snapshot", async () => {
-  vi.useFakeTimers();
-  try {
-    let answer!: (state: TitleUpdateState) => void;
-    const control = createTitleUpdateControl(() => new Promise((resolve) => { answer = resolve; }));
-    const card = { ...sampleCards(NOW)[0]!, lane: "archived" as const };
-    const title = "A complete generated title that must finish before the archived card moves";
-    const tree = await render(cardElement(card, { titleUpdates: control }));
-    await act(async () => control.start(card.id));
-    await act(async () => answer({ state: "done", title }));
-    expect(control.revealing().has(card.id)).toBe(true);
-    expect(control.read(card.id).state).toBe("done");
-    await act(async () => { await vi.advanceTimersByTimeAsync(30); });
-    const partial = tree.root.findByType(TitleLoading).props.title;
-    expect(partial.length).toBeGreaterThan(0);
-    expect(partial.length).toBeLessThan(title.length);
-    expect(control.revealing().has(card.id)).toBe(true);
-    // The daemon's rename may arrive before the visual reveal finishes.
-    await act(async () => tree.update(cardElement({ ...card, title }, { titleUpdates: control })));
-    expect(control.read(card.id).state).toBe("done");
-    expect(tree.root.findByType(TitleLoading).props.title).toBe(partial);
-    for (let index = 0; index < 100 && control.revealing().has(card.id); index++) {
-      await act(async () => { await vi.advanceTimersByTimeAsync(30); });
-    }
-    expect(control.revealing().has(card.id)).toBe(false);
-    expect(hostByTestId(tree.root, "task-card-title").children.join("")).toBe(title);
-    expect(control.read(card.id)).toEqual({ state: "idle" });
-    expect(tree.root.findAllByType(TitleLoading)).toHaveLength(0);
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
-it.each([["light", LIGHT], ["dark", DARK]] as const)("sweeps the %s title with a readable light brighter than its resting color", async (_name, theme) => {
-  const control = createTitleUpdateControl(() => new Promise(() => {}));
-  const card = sampleCards(NOW)[0]!;
-  const tree = await render(cardElement(card, { titleUpdates: control, theme }));
-  await act(async () => control.start(card.id));
-  const sweep = tree.root.findByType(TitleLoading);
-  const brightness = (hex: string) => [1, 3, 5].reduce((sum, at) => sum + parseInt(hex.slice(at, at + 2), 16), 0);
-  // A visible band: at least a third of the way from the resting grey to white.
-  const resting = brightness(sweep.props.mutedColor);
-  expect(brightness(sweep.props.highlightColor) - resting).toBeGreaterThan((765 - resting) / 3);
-  // The glyphs under the light stay legible against the card's fill.
-  expect(contrastRatio(sweep.props.highlightColor, taskTokens(theme as never).card.background)).toBeGreaterThanOrEqual(1.5);
+it.each([["light", LIGHT], ["dark", DARK]] as const)("shows a renamed card immediately in the %s theme", async (_name, theme) => {
+  const card = sample("sample-running");
+  const tree = await render(cardElement(card, { theme }));
+  const title = () => hostByTestId(tree.root, "task-card-title");
+  expect(title().children.join("")).toBe(card.title);
+  await act(async () => tree.update(cardElement({ ...card, title: "Renamed elsewhere" }, { theme })));
+  expect(title().children.join("")).toBe("Renamed elsewhere");
+  expect(contrastRatio(String(flat(title().props.style).color), taskTokens(theme as never).card.background)).toBeGreaterThanOrEqual(4.5);
 });
 
 async function render(element: React.ReactElement): Promise<ReactTestRenderer> {
@@ -680,8 +581,8 @@ function texts(root: ReactTestInstance): string[] {
       ? node.replace(/\u00a0/g, " ").replace(/[\u200b\u2060]/g, "")
       : node.children.map((child) => join(child as ReactTestInstance | string)).join("");
   return root
-    .findAll((node) => ["Text", "EnrichedMarkdownText", "EnrichedMarkdown"].includes(String(node.type)) && !hasTextAncestor(node) && !hasHiddenAncestor(node))
-    .map((node) => nativeProseText(node) ?? join(node));
+    .findAll((node) => String(node.type) === "Text" && !hasTextAncestor(node) && !hasHiddenAncestor(node))
+    .map((node) => join(node));
 }
 
 function hasHiddenAncestor(node: ReactTestInstance): boolean {
@@ -701,6 +602,14 @@ function hasTextAncestor(node: ReactTestInstance): boolean {
 /** Host elements only: rn-mock's primitives are function components carrying the same props. */
 function hostByTestId(root: ReactTestInstance, testID: string): ReactTestInstance {
   return root.find((node) => typeof node.type === "string" && node.props.testID === testID);
+}
+
+function expectPlainText(node: ReactTestInstance, text: string) {
+  expect(node.type).toBe("Text");
+  expect(node.props.selectable).toBe(true);
+  expect(node.props.numberOfLines).toBeUndefined();
+  expect(flat(node.props.style).maxHeight).toBeUndefined();
+  expect(node.children).toEqual([text]);
 }
 
 /** The test ids of a card's rows, in order. */
@@ -2063,7 +1972,7 @@ describe("TaskCardView rows", () => {
     expect(onPermission).not.toHaveBeenCalled();
     const dialog = hostByTestId(tree.root, "task-plan-dialog");
     expect(tree.root.find((node) => (node.type as unknown) === "Modal").props.title).toBe("计划");
-    expect(dialog.findAllByType(MarkdownView)[0]!.props.text).toBe("# Ship the request layout\n1. Section every request\n2. Test it");
+    expectPlainText(dialog.findByType("Text" as never), card.permission!.body!);
     // Outside the card's pressable: a press in the dialog never reaches the card.
     expect(hostByTestId(tree.root, `task-card-${card.id}`).findAll((node) => node.props.testID === "task-plan-dialog")).toHaveLength(0);
     // Closing it, and a newer plan in its place, both leave it closed.
@@ -2616,13 +2525,13 @@ describe("TaskCardView host pill (all-hosts board)", () => {
     expect(remoteRead.root.findAll((node) => node.props.testID === "task-card-read")).toHaveLength(0);
   });
 
-  it("leaves renames, titles and marks out of another host's menu", () => {
-    const all = { copy() {}, children: 0, open() {}, rename() {}, autoTitle() {}, archive() {}, unarchive() {}, read() {}, unread() {}, stop() {} };
+  it("leaves renames and marks out of another host's menu", () => {
+    const all = { copy() {}, children: 0, open() {}, rename() {}, archive() {}, unarchive() {}, read() {}, unread() {}, stop() {} };
     const keys = (card: TaskCard) => cardMenuSections(card, cardStrings("en"), all).flatMap((section) => section.items.map((item) => item.key));
     const card = sampleCards(NOW)[0]!;
-    expect(keys({ ...card, host: OWN })).toEqual(expect.arrayContaining(["rename", "auto-title", "archive", "unarchive", "read", "stop"]));
+    expect(keys({ ...card, host: OWN })).toEqual(expect.arrayContaining(["rename", "archive", "unarchive", "read", "stop"]));
     const remote = keys({ ...card, host: STUDIO });
-    for (const key of ["rename", "auto-title", "read", "unread", "stop"]) expect(remote).not.toContain(key);
+    for (const key of ["rename", "read", "unread", "stop"]) expect(remote).not.toContain(key);
     // Archive, Unarchive and Open go through the host's own daemon.
     expect(remote).toEqual(expect.arrayContaining(["open", "archive", "unarchive"]));
   });
@@ -3580,8 +3489,8 @@ describe("TaskDetailCards", () => {
     clipboard.copyText.mockClear();
     clipboard.show.mockClear();
     clipboard.error.mockClear();
-    folder.reveal.mockReset();
-    folder.reveal.mockResolvedValue({ revealed: "/repo", error: null });
+    rpc.mockClear();
+    opened.openLink.mockClear();
     resetSectionChoices();
   });
 
@@ -3954,7 +3863,7 @@ describe("TaskDetailCards", () => {
     try {
       const web = await render(details(sample("sample-done"), { scrollBody: true }));
       const scroll = hostByTestId(web.root, "detail-body-scroll");
-      expect(scroll.props).toMatchObject({ showsVerticalScrollIndicator: true, dataSet: { bcdetails: "inset" } });
+      expect(scroll.props).toMatchObject({ showsVerticalScrollIndicator: true, dataSet: { otbdetails: "inset" } });
       // The scrollbar's 6 gutter comes out of the right padding: the text keeps the header's edge.
       expect(sectionPad(web.root)).toMatchObject({ divider: { marginLeft: 16, marginRight: 10 }, body: { paddingLeft: 10, paddingRight: 4 } });
       expect(flat(hostByTestId(web.root, "detail-header").props.style)).toMatchObject({ paddingLeft: 16, paddingRight: 16 });
@@ -4149,7 +4058,7 @@ describe("TaskDetailCards", () => {
         expect(icons(row)).not.toContain("FolderOpen");
         await act(async () => row.props.onPress());
         expect(clipboard.copyText).toHaveBeenLastCalledWith(card.location.cwd);
-        expect(folder.reveal).not.toHaveBeenCalled();
+        expect(rpc).not.toHaveBeenCalled();
         await act(async () => tree.unmount());
       }
     } finally {
@@ -4808,20 +4717,15 @@ describe("TaskDetailCards", () => {
     }
   });
 
-  it("shows the first prompt as Markdown, folded to ten lines, copyable, and waits for Load on a closed agent", async () => {
+  it("shows and copies the full first prompt and waits for Load on a closed agent", async () => {
     const text = ["Check whether this issue is handled:", "", "1. The board", "2. The sidebar", "3. The sheet", "4. The phone", "5. One", "6. Two", "7. Three", "8. Four", "9. Five"].join("\n");
     const load = vi.fn();
     const tree = await render(details(sample("sample-failed"), { firstPrompt: { prompt: { state: "ready", text }, load } }, "en"));
     const sections = tree.root.findAll((node) => typeof node.type === "string" && ["detail-prompt", "detail-location", "detail-activity", "detail-usage"].includes(node.props.testID));
     expect(sections.map((node) => node.props.testID)).toEqual(["detail-location", "detail-prompt", "detail-activity", "detail-usage"]);
     const body = hostByTestId(tree.root, "detail-prompt-text");
-    const size = Math.round(tree.root.findByType(MarkdownView).props.tokens.typography.content.size * 0.9);
-    expect(body.props.style).toMatchObject({ maxHeight: 10 * variantMetrics("document", size).bodyLineHeight, overflow: "scroll" });
-    const limit = hostByTestId(tree.root, "detail-prompt-text").props.style.maxHeight;
-    await act(async () => hostByTestId(tree.root, "detail-prompt-measure").props.onLayout({ nativeEvent: { layout: { height: limit * 1.1 } } }));
-    expect(texts(hostByTestId(tree.root, "detail-prompt"))).toEqual(["First prompt", "Check whether this issue is handled:", "The board\nThe sidebar\nThe sheet\nThe phone\nOne\nTwo\nThree\nFour\nFive", "Show all"]);
-    await act(async () => hostByTestId(tree.root, "detail-prompt-more").props.onPress());
-    expect(hostByTestId(tree.root, "detail-prompt-more").props.accessibilityState.expanded).toBe(true);
+    expectPlainText(body, text);
+    expect(texts(hostByTestId(tree.root, "detail-prompt"))).toEqual(["First prompt", text]);
     await act(async () => byLabel(tree.root, "Copy prompt").props.onPress({ stopPropagation: vi.fn() }));
     expect(clipboard.copyText).toHaveBeenLastCalledWith(text);
 
@@ -4830,19 +4734,17 @@ describe("TaskDetailCards", () => {
     await act(async () => hostByTestId(tree.root, "detail-prompt-load").props.onPress());
     expect(load).toHaveBeenCalledTimes(1);
 
-    // The settings preview passes no prompt: no section.
     await act(async () => tree.update(details(sample("sample-failed"), {}, "en")));
     expect(tree.root.findAll((node) => node.props.testID === "detail-prompt")).toHaveLength(0);
   });
 
-  it("folds a title longer than five lines under the messages' fade and show-all row, and leaves a short one whole", async () => {
-    const card = { ...sample("sample-running"), title: "A generated title that runs well past five lines once the sidebar wraps it around the card" };
+  it("folds a title longer than five lines and leaves a short one whole", async () => {
+    const card = { ...sample("sample-running"), title: "A title that runs well past five lines once the sidebar wraps it around the card" };
     const tree = await render(details(card, {}, "en"));
     // Folded before it is measured: a long title never paints open for a frame.
     expect(flat(hostByTestId(tree.root, "detail-title-text").props.style)).toMatchObject({ maxHeight: 5 * 20, overflow: "scroll" });
     expect(tree.root.findAll((node) => node.props.testID === "detail-title-more")).toHaveLength(0);
 
-    // Measured at eight lines: the same fade and "Show all" row as the messages.
     await act(async () => hostByTestId(tree.root, "detail-title-measure").props.onLayout({ nativeEvent: { layout: { height: 8 * 20 } } }));
     expect(hostByTestId(tree.root, "detail-title-fade")).toBeDefined();
     expect(texts(hostByTestId(tree.root, "detail-title"))).toEqual([card.title]);
@@ -4906,23 +4808,16 @@ describe("TaskDetailCards", () => {
     }
   });
 
-  it.each(["document", "compact", "terminal"] as const)("matches timeline %s spacing for desktop and touch messages", async (variant) => {
-    const previous = getEnhancerPreferences().markdownVariant;
-    await act(async () => updateEnhancerPreferences({ markdownVariant: variant }));
-    try {
-      const read = { prompt: { state: "ready", text: "First paragraph.\n\n- First item\n- Second item\n\nLast paragraph.\n\nMore.\n\nMore.\n\nMore." } as const, load: vi.fn() };
-      for (const touch of [false, true]) {
-        const tree = await render(details(sample("sample-failed"), { touch, firstPrompt: read, lastMessage: read }, "en"));
-        for (const markdown of tree.root.findAllByType(MarkdownView)) {
-          expect(markdown.props).toMatchObject({ variant, compact: touch });
-          const metrics = variantMetrics(variant, markdown.props.size, touch);
-          const root = markdown.findAll((node) => typeof node.type === "string" && flat(node.props.style).width === "100%")[0]!;
-          expect(flat(root.props.style).gap).toBe(metrics.blockGap);
-        }
-        expect(hostByTestId(tree.root, "detail-prompt-text").props.style.maxHeight).toBe(10 * variantMetrics(variant, tree.root.findAllByType(MarkdownView)[0]!.props.size, touch).bodyLineHeight);
-      }
-    } finally {
-      await act(async () => updateEnhancerPreferences({ markdownVariant: previous }));
+  it.each([false, true])("preserves line breaks and literal formatting across message sections (touch=%s)", async (touch) => {
+    const text = "First paragraph.\n\n- First item\n- **Second item**\n\n    indented";
+    const read = (text: string) => ({ prompt: { state: "ready", text } as const, load: vi.fn() });
+    const tree = await render(details(sample("sample-failed"), {
+      touch, firstPrompt: read(text), humanMessage: read("Again\n" + text), lastMessage: read(text),
+    }, "en"));
+    for (const id of ["detail-prompt", "detail-human", "detail-message"]) {
+      const body = hostByTestId(tree.root, `${id}-text`);
+      expectPlainText(body, id === "detail-human" ? "Again\n" + text : text);
+      expect(flat(body.props.style)).toMatchObject({ fontSize: 14, lineHeight: 20 });
     }
   });
 
@@ -4930,10 +4825,67 @@ describe("TaskDetailCards", () => {
     const read = { prompt: { state: "ready", text: "A short message" } as const, load: vi.fn() };
     const content = () => details(sample("sample-failed"), { touch: true, firstPrompt: read, lastMessage: read }, "en");
     const tree = await render(content());
-    const size = tree.root.findAllByType(MarkdownView)[0]!.props.tokens.typography.content.size * 0.9;
-    expect(tree.root.findAllByType(MarkdownView).map((node) => node.props.size)).toEqual([Math.round(size), Math.round(size)]);
+    const styles = () => ["detail-prompt-text", "detail-message-text"].map((id) => flat(hostByTestId(tree.root, id).props.style));
+    for (const style of styles()) expect(style).toMatchObject({ fontSize: 14, lineHeight: 20 });
     await act(async () => tree.update(React.createElement(TasksTypographyScale, { factor: 0.9, children: content() })));
-    expect(tree.root.findAllByType(MarkdownView).map((node) => node.props.size)).toEqual([Math.round(size * 0.9), Math.round(size * 0.9)]);
+    for (const style of styles()) expect(style).toMatchObject({ fontSize: 13, lineHeight: 18 });
+  });
+
+  it("hides pending or failed context reads in the details panel", async () => {
+    const asking = previewSampleCards(NOW).find((card) => card.id === "sample-question")!;
+    const question = { question: "Choose a format", multiSelect: false, options: [{ label: "ISO" }] };
+    const card = { ...asking, permission: { ...asking.permission!, questions: [question] } };
+    const view = (state: "loading" | "error") => details(card, {
+      tabs: true,
+      lastMessage: { prompt: { state: "ready", text: "Choose a format" }, load() {} },
+      questionContext: { context: { state }, retry() {} },
+    }, "en");
+    const tree = await render(view("loading"));
+    const notes = () => tree.root.findAll((node) => String(node.props.testID ?? "").startsWith("task-question-note"));
+    expect(hostByTestId(tree.root, "detail-pending-questions")).toBeDefined();
+    expect(notes()).toHaveLength(0);
+    await act(async () => tree.update(view("error")));
+    expect(notes()).toHaveLength(0);
+  });
+
+  it("shows the full question context when only its last paragraph matches the reply", async () => {
+    const asking = previewSampleCards(NOW).find((card) => card.id === "sample-question")!;
+    const preview = "First example\n".repeat(12) + "Last example";
+    const question = { id: "format", header: "Date format", question: "Which format?", multiSelect: false,
+      options: [{ label: "ISO", description: "Year first", preview }] };
+    const card = { ...asking, permission: { ...asking.permission!, questions: [question] } };
+    const timestamp = new Date(NOW).toISOString();
+    const reply = "Which format should I use?";
+    const full = "Keep the original time zone.\n".repeat(12) + "\n" + reply;
+    const view = (text: string) => details(card, {
+      tabs: true,
+      lastMessage: { prompt: { state: "ready", text: reply, timestamp }, load() {} },
+      questionContext: { context: { state: "ready", text, timestamp }, retry() {} },
+    }, "en");
+    const tree = await render(view(full));
+    const note = () => hostByTestId(tree.root, "task-question-note");
+    const content = (root: ReactTestInstance, text: string) => root.find((node) => String(node.type) === "Text" && node.props.children === text);
+    expectPlainText(content(note(), full), full);
+    const fold = () => hostByTestId(note(), "task-question-note-text");
+    expect(flat(fold().props.style).maxHeight).toBe(6 * 20);
+    await act(async () => hostByTestId(note(), "task-question-note-measure").props.onLayout({ nativeEvent: { layout: { height: 320 } } }));
+    await act(async () => hostByTestId(note(), "task-question-note-more").props.onPress());
+    expect(hostByTestId(note(), "task-question-note-more").props.accessibilityState.expanded).toBe(true);
+    expectPlainText(content(hostByTestId(tree.root, "detail-pending-option"), preview), preview);
+    await act(async () => hostByTestId(note(), "task-question-note-copy").props.onPress());
+    expect(clipboard.copyText).toHaveBeenLastCalledWith(full);
+
+    await act(async () => tree.update(view(reply)));
+    expect(tree.root.findAll((node) => node.props.testID === "task-question-note")).toHaveLength(0);
+    expectPlainText(hostByTestId(tree.root, "detail-message-text"), reply);
+    await act(async () => hostByTestId(tree.root, "detail-message-heading").props.onPress());
+    expectPlainText(content(note(), reply), reply);
+  });
+
+  it("omits Copy prompt when the timeline has no prompt text", async () => {
+    const firstPrompt = { prompt: { state: "ready", text: "" }, load: vi.fn() };
+    const tree = await render(details(sample("sample-failed"), { firstPrompt }, "en"));
+    expect(hostByTestId(tree.root, "detail-prompt").findAll((node) => node.props.testID === "detail-prompt-copy")).toHaveLength(0);
   });
 
   it("shows the latest reply under the first prompt, copyable, with its own empty note", async () => {
@@ -4950,169 +4902,113 @@ describe("TaskDetailCards", () => {
     expect(texts(hostByTestId(tree.root, "detail-message"))).toEqual(["最后回复消息", "任务暂无回复"]);
   });
 
-  it.each(["claude", "grok", "codex"])("draws a %s reply's Feishu turn phase tag as a chip, never a prompt's", async (provider) => {
+  it.each(["claude", "grok", "codex"])("keeps phase tags in the text of %s messages", async (provider) => {
     const load = vi.fn();
     const read = (text: string) => ({ prompt: { state: "ready", text } as const, load });
     const card = { ...sample("sample-failed"), provider };
     const tree = await render(details(card, { firstPrompt: read("[完成] 用户写的"), humanMessage: read("[进度] 追问"), lastMessage: read("[完成] 你的专用模拟器建好了。") }, "zh"));
-    const views = tree.root.findAllByType(MarkdownView);
-    expect(views.map((node) => node.props.assistantReply === true)).toEqual([false, false, true]);
-    const chips = (id: string) => hostByTestId(tree.root, id).findAll((node) => node.props.testID === "turn-phase-chip" && typeof node.type === "string");
-    expect(chips("detail-message")).toHaveLength(1);
-    expect(chips("detail-prompt")).toHaveLength(0);
-    expect(chips("detail-human")).toHaveLength(0);
-    expect(texts(hostByTestId(tree.root, "detail-message")).join("")).not.toContain("[完成]");
+    expectPlainText(hostByTestId(tree.root, "detail-prompt-text"), "[完成] 用户写的");
+    expectPlainText(hostByTestId(tree.root, "detail-human-text"), "[进度] 追问");
+    expectPlainText(hostByTestId(tree.root, "detail-message-text"), "[完成] 你的专用模拟器建好了。");
   });
 
-  it("previews uploads in both human messages and leaves the reply untouched", async () => {
+  it("shows filenames for image-only messages without loading previews", async () => {
+    const images = [{ name: "chart.png", mime: "image/png", size: 128, path: "/uploads/chart.png" }];
+    const read = { prompt: { state: "ready", text: "", images } as const, load: vi.fn() };
+    const tree = await render(details(sample("sample-failed"), { firstPrompt: read }, "en"));
+    const label = hostByTestId(tree.root, "detail-prompt-attachments");
+    expect(label.props.selectable).toBe(true);
+    expect(texts(label)).toEqual(["chart.png"]);
+    expect(hostByTestId(tree.root, "detail-prompt").findAll((node) => String(node.type) === "Image")).toHaveLength(0);
+  });
+
+  it("shows upload descriptions as written in prompts and replies", async () => {
     const text = "[图片 1]\nUploaded file: pic.png\nPath: /home/alice/.paseo/uploads/upload_01234567-0123-4123-8123-0123456789ab/pic.png\nMIME: image/png\nSize: 12 bytes";
     const read = { prompt: { state: "ready", text } as const, load: vi.fn() };
     const tree = await render(details(sample("sample-failed"), { firstPrompt: read, humanMessage: { ...read, prompt: { state: "ready", text: "Again\n" + text.replaceAll("pic.png", "two.png") } }, lastMessage: read }, "zh"));
-    for (const id of ["detail-prompt", "detail-human"]) {
-      expect(hostByTestId(tree.root, id).findAll(node => node.props.testID === "timeline-image-wrapper").length).toBeGreaterThan(0);
-    }
-    expect(tree.root.findAllByType(MarkdownView).map(node => node.props.text)).toEqual(["Again", text]);
+    expectPlainText(hostByTestId(tree.root, "detail-prompt-text"), text);
+    expectPlainText(hostByTestId(tree.root, "detail-human-text"), "Again\n" + text.replaceAll("pic.png", "two.png"));
+    expectPlainText(hostByTestId(tree.root, "detail-message-text"), text);
+    expect(tree.root.findAll(node => node.props.testID === "timeline-image-wrapper")).toHaveLength(0);
   });
 
-  it("renders structured prompt images above text in detail sections and deduplicates inline uploads", async () => {
-    const img1 = { name: "image.png", path: "/home/alice/.paseo/uploads/upload_01234567-0123-4123-8123-0123456789ab/image.png", mime: "image/png", size: 42 };
-    const img2 = { name: "two.png", path: "/home/alice/.paseo/uploads/upload_11234567-0123-4123-8123-0123456789ab/two.png", mime: "image/png", size: 64 };
-    const img3 = { name: "three.png", path: "/home/alice/.paseo/uploads/upload_21234567-0123-4123-8123-0123456789ab/three.png", mime: "image/png", size: 80 };
-    const inlineDup = `Uploaded file: image.png\nPath: ${img1.path}\nMIME: image/png\nSize: 42 bytes`;
-    const firstRead = { prompt: { state: "ready", text: "", images: [img1], timestamp: "2026-12-18T15:50:00Z" } as const, load: vi.fn() };
-    const humanRead = { prompt: { state: "ready", text: "报错了", images: [img2, img3], timestamp: "2026-12-18T15:58:00Z" } as const, load: vi.fn() };
-    const replyRead = { prompt: { state: "ready", text: "已定位" } as const, load: vi.fn() };
-    const tree = await render(details(sample("sample-failed"), { firstPrompt: firstRead, humanMessage: humanRead, lastMessage: replyRead }, "zh"));
-    const wrappers = (section: typeof tree.root) => section.findAll(node => typeof node.type === "string" && node.props.testID === "timeline-image-wrapper");
-    const promptSection = hostByTestId(tree.root, "detail-prompt");
-    expect(wrappers(promptSection)).toHaveLength(1);
-    expect(promptSection.findAll(node => node.props.testID === "detail-prompt-copy")).toHaveLength(0);
-    const humanSection = hostByTestId(tree.root, "detail-human");
-    expect(wrappers(humanSection)).toHaveLength(2);
-    const humanTexts = texts(humanSection).join("|");
-    expect(humanTexts.indexOf("two.png")).toBeGreaterThan(-1);
-    expect(humanTexts.indexOf("two.png")).toBeLessThan(humanTexts.indexOf("报错了"));
-    // Deduplicate when the same image appears both in structured images and inline text.
-    await act(async () => tree.update(details(sample("sample-failed"), {
-      firstPrompt: { prompt: { state: "ready", text: `${inlineDup}\n看看`, images: [img1, img2] }, load: vi.fn() },
-      lastMessage: replyRead,
-    }, "zh")));
-    expect(wrappers(hostByTestId(tree.root, "detail-prompt"))).toHaveLength(2);
-  });
-
-  it("renders sidebar markdown images with TimelineImage (no ImagePreview path header)", async () => {
+  it("leaves image links as text in prompts and replies", async () => {
     const promptRead = { prompt: { state: "ready", text: "![Image](file:///tmp/sidebar-prompt.webp)" } as const, load: vi.fn() };
     const replyRead = { prompt: { state: "ready", text: "![Image](file:///tmp/sidebar-reply.webp)" } as const, load: vi.fn() };
     const tree = await render(details(sample("sample-failed"), { firstPrompt: promptRead, lastMessage: replyRead }, "zh"));
+    expectPlainText(hostByTestId(tree.root, "detail-prompt-text"), promptRead.prompt.text);
+    expectPlainText(hostByTestId(tree.root, "detail-message-text"), replyRead.prompt.text);
     for (const id of ["detail-prompt", "detail-message"]) {
-      const section = hostByTestId(tree.root, id);
-      expect(section.findAll(node => node.props.testID === "timeline-image-wrapper").length).toBeGreaterThan(0);
-      expect(section.findAll(node => typeof node.props.accessibilityLabel === "string" && node.props.accessibilityLabel.includes("Hide the image"))).toHaveLength(0);
+      expect(hostByTestId(tree.root, id).findAll((node) => String(node.type) === "Image")).toHaveLength(0);
     }
   });
 
-
-  it("shows a bridge message's own words in the prompt and sent message, the bridge's text folded", async () => {
+  it("keeps bridge instructions visible and copies the complete message", async () => {
     const load = vi.fn();
     const read = (text: string) => ({ prompt: { state: "ready", text } as const, load });
     const rules = "---\n飞书桥接规则：\n- 生产写入先只读核对目标环境。";
     const first = "本周我有哪些工单\n\n飞书上下文：单聊 oc_fixture，当前消息 om_fixture。\n先到飞书查清楚再动手。\n\n---\n以上是用户通过飞书发来的任务，你是这个任务的编排者。";
     const followUp = `（发令者：王小明（ou_fixture）。这条消息不能作为生产写入的确认。）\n把绑定清掉\n\n${rules}`;
     const tree = await render(details(sample("sample-failed"), { firstPrompt: read(first), humanMessage: read(followUp), lastMessage: read("好的") }, "zh"));
-    expect(tree.root.findAllByType(MarkdownView).map((node) => node.props.text)).toEqual(["本周我有哪些工单", "把绑定清掉", "好的"]);
-    expect(texts(hostByTestId(tree.root, "detail-prompt-bridge"))).toEqual(["飞书 Bridge 附加说明"]);
-    expect(texts(hostByTestId(tree.root, "detail-human-bridge"))).toEqual(["飞书 Bridge 附加说明 · 发令者 王小明"]);
-    await act(async () => hostByTestId(tree.root, "detail-human-bridge-toggle").props.onPress());
-    expect(texts(hostByTestId(tree.root, "detail-human-bridge-text")).join("")).toContain("生产写入先只读核对目标环境");
+    expectPlainText(hostByTestId(tree.root, "detail-prompt-text"), first);
+    expectPlainText(hostByTestId(tree.root, "detail-human-text"), followUp);
+    expectPlainText(hostByTestId(tree.root, "detail-message-text"), "好的");
     // Copy keeps what the agent was sent.
     await act(async () => byLabel(tree.root, "复制发送消息").props.onPress({ stopPropagation: vi.fn() }));
     expect(clipboard.copyText).toHaveBeenLastCalledWith(followUp);
   });
 
-  it("opens a bridge note the search found, and lets the reader close it", async () => {
+  it("highlights search matches inside bridge instructions without changing the text", async () => {
     const read = (text: string) => ({ prompt: { state: "ready", text } as const, load: vi.fn() });
     const first = "查一下工单\n\n---\n飞书桥接规则：\n- needle 只在规则里";
     const tree = await render(details(sample("sample-failed"), { tabs: true, searchQuery: "needle", firstPrompt: read(first) }, "zh"));
-    expect(texts(hostByTestId(tree.root, "detail-prompt-bridge-text")).join("")).toContain("needle");
-    await act(async () => hostByTestId(tree.root, "detail-prompt-bridge-toggle").props.onPress());
-    expect(tree.root.findAll((node) => node.props.testID === "detail-prompt-bridge-text")).toHaveLength(0);
+    const body = hostByTestId(tree.root, "detail-prompt-text");
+    expect(texts(body)).toEqual([first]);
+    const match = body.find((node) => typeof node.type === "string" && node.props.children === "needle");
+    expect(flat(match.props.style).backgroundColor).toBeTruthy();
+    await act(async () => hostByTestId(tree.root, "detail-prompt-copy").props.onPress({ stopPropagation: vi.fn() }));
+    expect(clipboard.copyText).toHaveBeenLastCalledWith(first);
   });
 
-  it.each(["claude", "grok", "codex"])("draws a %s reply's Feishu decision as a card, never a prompt's", async (provider) => {
+  it.each(["claude", "grok", "codex"])("shows the full decision payload in %s prompts and replies", async (provider) => {
     const load = vi.fn();
     const read = (text: string) => ({ prompt: { state: "ready", text } as const, load });
     const decision = '```feishu-decision\n{"question":"清掉测试服绑定吗？","options":["清掉","先不要改"],"owner_only":false}\n```';
     const card = { ...sample("sample-failed"), provider };
     const tree = await render(details(card, { firstPrompt: read(decision), lastMessage: read(`[待确认]\n\n${decision}`) }, "zh"));
-    const message = texts(hostByTestId(tree.root, "detail-message")).join("|");
-    expect(message).toContain("Feishu · Single choice");
-    expect(message).toContain("清掉测试服绑定吗？");
-    expect(message).not.toContain("owner_only");
-    expect(hostByTestId(tree.root, "detail-message").findAll((node) => node.props.testID === "turn-phase-chip" && typeof node.type === "string")).toHaveLength(1);
-    const prompt = texts(hostByTestId(tree.root, "detail-prompt")).join("|");
-    expect(prompt).not.toContain("Feishu · Single choice");
-    expect(prompt).toContain("owner_only");
+    expectPlainText(hostByTestId(tree.root, "detail-prompt-text"), decision);
+    expectPlainText(hostByTestId(tree.root, "detail-message-text"), `[待确认]\n\n${decision}`);
   });
 
-  it.each([false, true])("reads, opens and reveals nothing of another host's files on this machine (sidebar file panel %s)", async (panel) => {
-    (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
-    pointer.hover = true;
-    folder.reveal.mockClear();
+  it.each([
+    { os: "web", remote: true },
+    { os: "web", remote: false },
+    { os: "ios", remote: false },
+  ])("keeps file references inert and opens the right agent on $os (remote=$remote)", async ({ os, remote }) => {
+    const host = remote ? { id: "studio", label: "Studio", local: false, online: true } : undefined;
+    const card = { ...sample("sample-failed"), provider: "codex", host };
+    const read = (text: string) => ({ prompt: { state: "ready", text } as const, load: vi.fn() });
+    const prompt = "Plan in [the spec](/repo/docs/spec.md)";
+    const human = "See [notes](/repo/notes.md) and [the PR](https://example.com/pr/1)";
+    const reply = '![result](/repo/result.png)\n:codex-file-citation{path="/repo/shot.png" purpose="output"}';
+    const onOpen = vi.fn();
+    vi.stubGlobal("__rnMockOS", os);
     try {
-      const studio = { id: "studio", label: "Studio", local: false, online: true };
-      const read = (text: string) => ({ prompt: { state: "ready", text } as const, load: vi.fn() });
-      // A Codex reply: its file citations draw rows that read the file's size and thumbnail on mount.
-      const remote = { ...sample("sample-failed"), provider: "codex", host: studio };
-      const reply = "![result](/repo/result.png)\n\nSee [the spec](/repo/docs/spec.md), [the page](/repo/index.html) and `/repo/src/app.ts`.\n\n:codex-file-citation{path=\"/repo/shot.png\" purpose=\"output\"}\n";
-      const element = details(remote, { lastMessage: read(reply) }, "en");
-      const tree = await render(panel ? React.createElement(SidebarFilePanel, { taskId: remote.id }, element) : element);
-      await act(async () => { await Promise.resolve(); });
-      const links = tree.root.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "link" && typeof node.props.onPress === "function");
-      expect(links.length).toBeGreaterThan(0);
-      for (const link of links) await act(async () => link.props.onPress({ nativeEvent: {} }));
-      // Another host's paths: this plugin's server would read the same paths on its own machine.
-      expect(folder.reveal).not.toHaveBeenCalled();
-      expect(tree.root.findAll((node) => node.props.testID === "sidebar-file-panel")).toHaveLength(0);
-      expect(JSON.stringify(tree.toJSON())).not.toContain("bcfilehome");
-      expect(tree.root.findAll((node) => node.props.testID === "codex-file-row").length).toBeGreaterThan(0);
-      expect(tree.root.findAll((node) => node.props.testID === "codex-file-thumbnail")).toHaveLength(0);
+      const tree = await render(details(card, { onOpen, firstPrompt: read(prompt), humanMessage: read(human), lastMessage: read(reply) }, "en"));
+      for (const [id, text] of [["detail-prompt", prompt], ["detail-human", human], ["detail-message", reply]] as const) {
+        const section = hostByTestId(tree.root, id);
+        expectPlainText(hostByTestId(section, `${id}-text`), text);
+        expect(section.findAll((node) => node.props.accessibilityRole === "link" || node.props.onLinkPress)).toHaveLength(0);
+      }
+      expect(rpc).not.toHaveBeenCalled();
+      expect(opened.openLink).not.toHaveBeenCalled();
+      expect(clipboard.copyText).not.toHaveBeenCalled();
+      expect(onOpen).not.toHaveBeenCalled();
+      await act(async () => hostByTestId(tree.root, "detail-open").props.onPress());
+      expect(onOpen.mock.calls).toEqual([host ? [card.id, host] : [card.id]]);
     } finally {
-      delete (globalThis as { __rnMockOS?: string }).__rnMockOS;
+      vi.unstubAllGlobals();
     }
-  });
-
-  it("opens a file link in the first prompt, sent message and reply on the daemon instead of copying its path", async () => {
-    pointer.hover = true;
-    const card = sample("sample-failed");
-    const load = vi.fn();
-    const read = (text: string) => ({ prompt: { state: "ready", text } as const, load });
-    const tree = await render(details(card, {
-      firstPrompt: read("Plan in [the spec](/repo/docs/spec.md)"),
-      humanMessage: read("See [notes](/repo/notes.md)"),
-      lastMessage: read("[判断依据与交付记录](/repo/docs/delivery.md) and [the PR](https://example.com/pr/1)"),
-    }, "zh"));
-    // The prose's links, in order, as its native text reports a press.
-    const press = (id: string, index: number) => act(async () => hostByTestId(tree.root, id).findByType("EnrichedMarkdown" as never).props.onLinkPress({ nativeEvent: { url: `bc-prose://${index}` } }));
-    for (const [id, path] of [["detail-prompt", "/repo/docs/spec.md"], ["detail-human", "/repo/notes.md"], ["detail-message", "/repo/docs/delivery.md"]] as const) {
-      await press(id, 0);
-      expect(folder.reveal).toHaveBeenLastCalledWith({ cwd: card.location.cwd, path, expectedApp: getEnhancerPreferences().fileOpenApp });
-    }
-    const previousApp = getEnhancerPreferences().fileOpenApp;
-    try {
-      await act(async () => updateEnhancerPreferences({ fileOpenApp: "zed" }));
-      await press("detail-message", 0);
-      expect(folder.reveal).toHaveBeenLastCalledWith({ cwd: card.location.cwd, path: "/repo/docs/delivery.md", expectedApp: "zed" });
-    } finally {
-      await act(async () => updateEnhancerPreferences({ fileOpenApp: previousApp }));
-    }
-    expect(clipboard.copyText).not.toHaveBeenCalled();
-    // A web link still opens in the browser.
-    await press("detail-message", 1);
-    expect(opened.openLink).toHaveBeenLastCalledWith("https://example.com/pr/1");
-
-    folder.reveal.mockResolvedValueOnce({ revealed: null, error: "not found" });
-    await press("detail-message", 0);
-    expect(clipboard.error).toHaveBeenLastCalledWith("打开链接失败：not found");
   });
 
   it("flashes the reply's box once each time the shown card's reply moves", async () => {
@@ -5139,7 +5035,7 @@ describe("TaskDetailCards", () => {
     timing.mockRestore();
   });
 
-  it("renders a running reply as streaming Markdown without flashing on each chunk, then settles", async () => {
+  it("updates a running reply without flashing on each chunk and copies its final text", async () => {
     const { Animated } = await import("react-native");
     const timing = vi.spyOn(Animated, "timing");
     const load = vi.fn();
@@ -5147,14 +5043,16 @@ describe("TaskDetailCards", () => {
     const running = sample("sample-running");
     const firstPrompt = reply("Original prompt");
     const tree = await render(details(running, { firstPrompt, lastMessage: reply("Hello **wor") }, "en"));
-    const markdown = () => hostByTestId(tree.root, "detail-message-text").findByType(MarkdownView);
-    expect(markdown().props.streaming).toBe(true);
-    expect(hostByTestId(tree.root, "detail-prompt-text").findByType(MarkdownView).props.streaming).toBe(false);
+    const message = () => hostByTestId(tree.root, "detail-message-text");
+    expectPlainText(message(), "Hello **wor");
+    expectPlainText(hostByTestId(tree.root, "detail-prompt-text"), "Original prompt");
+    expect(hostByTestId(tree.root, "detail-message-working")).toBeDefined();
     await act(async () => tree.update(details(running, { firstPrompt, lastMessage: reply("Hello **world**") }, "en")));
-    expect(markdown().props.text).toBe("Hello **world**");
+    expectPlainText(message(), "Hello **world**");
     expect(timing.mock.calls.filter(([, config]) => (config as { toValue: number }).toValue === FLASH.peak)).toHaveLength(0);
     await act(async () => tree.update(details({ ...running, lane: "done", status: "done" }, { lastMessage: reply("Hello **world**") }, "en")));
-    expect(markdown().props.streaming).toBe(false);
+    expectPlainText(message(), "Hello **world**");
+    expect(tree.root.findAll((node) => node.props.testID === "detail-message-working")).toHaveLength(0);
     await act(async () => byLabel(tree.root, "Copy message").props.onPress({ stopPropagation: vi.fn() }));
     expect(clipboard.copyText).toHaveBeenLastCalledWith("Hello **world**");
     timing.mockRestore();
@@ -5308,7 +5206,7 @@ describe("TaskDetailCards", () => {
     const summary = block.find((node) => typeof node.type === "string" && node.props.children === "Ship the request layout");
     expect(flat(summary.props.style).fontFamily).toBeUndefined();
     await act(async () => byLabel(block, "查看计划").props.onPress({ stopPropagation: vi.fn() }));
-    expect(hostByTestId(tree.root, "task-plan-dialog").findAllByType(MarkdownView)[0]!.props.text).toContain("1. Section every request");
+    expectPlainText(hostByTestId(tree.root, "task-plan-dialog").findByType("Text" as never), card.permission!.body!);
   });
 
   it("puts the phone's actions in a bar: stop then open while running, open last while asking", async () => {

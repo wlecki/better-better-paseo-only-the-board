@@ -4,7 +4,6 @@ import { join } from "node:path";
 import type { PaseoApi } from "@getpaseo/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTaskAvailability, taskDirectoryIssue, taskUpdateIssue } from "../../server/tasks/availability";
-import { titleGenerationSettingsSchema } from "../../shared/title-generation";
 import { tasksAvailabilityRpc } from "../../shared/task-availability";
 import { fakeWorkspaceDirectory, type FakeWorkspace } from "./helpers/fake-workspace-directory";
 import type { HostDaemon } from "../../server/tasks/provider-subagents";
@@ -15,18 +14,16 @@ afterEach(async () => { for (const directory of directories.splice(0)) { await c
 async function fixture() {
   const directory = await mkdtemp(join(tmpdir(), "task-availability-"));
   directories.push(directory);
-  const source = { agent: { cwd: directory, workspaceId: "workspace-a", provider: "codex", model: "gpt-5.5" }, project: { projectKey: "project-a" } as object | null };
+  const source = { agent: { cwd: directory, workspaceId: "workspace-a", provider: "codex" }, project: { projectKey: "project-a" } as object | null };
   const refresh = vi.fn(async () => source as typeof source | null);
   const workspaces: FakeWorkspace[] = [{ id: "workspace-a", activityAt: "2026-10-28T00:00:00Z", archivingAt: null }];
   const directoryApi = fakeWorkspaceDirectory(workspaces);
   const workspace = directoryApi.fetchWorkspaces;
   const timeline = vi.fn();
-  const providers: Array<{ provider: string; enabled: boolean; status: string; modes?: unknown[] }> = [{ provider: "codex", enabled: true, status: "ready" }, { provider: "claude", enabled: true, status: "ready" }];
+  const providers = [{ provider: "codex", enabled: true, status: "ready" }];
   const snapshot = vi.fn(async () => ({ entries: providers }));
-  const listModels = vi.fn(async () => ({ error: null as string | null, models: [{ id: "gpt-5.5", isSelectable: true }] }));
+  const listModels = vi.fn();
   const api = { agents: { ref: () => ({ refresh, timeline: { refetch: timeline } }) }, workspaces: directoryApi.api, providers: { snapshot, listModels } } as unknown as PaseoApi;
-  const values = titleGenerationSettingsSchema.parse({});
-  const settings = { read: vi.fn(async () => ({ status: "ready" as const, revision: "1", values })), subscribe: () => () => {} };
   const canRename = vi.fn(() => true);
   const canUnarchive = vi.fn(async () => true);
   const inspectWorkspaceRecovery = vi.fn<NonNullable<HostDaemon["inspectWorkspaceRecovery"]>>(async (id) => workspaces.some((entry) => entry.id === id && entry.archivedAt)
@@ -34,16 +31,16 @@ async function fixture() {
     : { kind: "unavailable", message: "Workspace missing" });
   const daemon: Pick<HostDaemon, "inspectWorkspaceRecovery" | "restoreWorkspace" | "close"> = { inspectWorkspaceRecovery, restoreWorkspace: vi.fn(), close: vi.fn(async () => {}) };
   const connect = vi.fn(async () => daemon as typeof daemon | null);
-  const read = createTaskAvailability(settings, canRename, canUnarchive, connect);
-  return { directory, source, refresh, workspaces, workspace, timeline, providers, snapshot, listModels, values, canRename, canUnarchive, inspectWorkspaceRecovery, daemon, connect, api, read };
+  const read = createTaskAvailability(canRename, canUnarchive, connect);
+  return { directory, source, refresh, workspaces, workspace, timeline, providers, snapshot, listModels, canRename, canUnarchive, inspectWorkspaceRecovery, daemon, connect, api, read };
 }
 
 describe("task operation availability", () => {
-  it("reads only metadata, shares the catalog and leaves healthy tasks writable", async () => {
+  it("checks availability without reading model catalogs or timelines", async () => {
     const f = await fixture();
     const result = await f.read(f.api, ["a", "b", "a"]);
     expect(tasksAvailabilityRpc.output.parse(result)).toEqual({ entries: ["a", "b"].map((agentId) => ({ agentId, availability: { issue: null, blocked: {} } })) });
-    expect(f.listModels).toHaveBeenCalledTimes(1);
+    expect(f.listModels).not.toHaveBeenCalled();
     expect(f.timeline).not.toHaveBeenCalled();
     expect(f.connect).not.toHaveBeenCalled();
   });
@@ -53,7 +50,7 @@ describe("task operation availability", () => {
     f.source.agent.cwd = join(f.directory, "recycled-worktree");
     const result = await f.read(f.api, ["a"]);
     expect(result.entries[0]?.availability.issue).toEqual({ code: "directory_missing", detail: f.source.agent.cwd });
-    expect(Object.keys(result.entries[0]!.availability.blocked)).toEqual(["rename", "autoTitle", "unarchive", "archive", "read", "permission"]);
+    expect(Object.keys(result.entries[0]!.availability.blocked)).toEqual(["rename", "unarchive", "archive", "read", "permission"]);
     expect(f.connect).not.toHaveBeenCalled();
     f.source.agent.cwd = f.directory;
     expect((await f.read(f.api, ["a"])).entries[0]!.availability).toEqual({ issue: null, blocked: {} });
@@ -77,7 +74,6 @@ describe("task operation availability", () => {
     expect(archived.issue).toBeNull();
     expect(archived.blocked.unarchive).toBeUndefined();
     expect(archived.blocked.rename?.code).toBe("workspace_archived");
-    expect(archived.blocked.autoTitle?.code).toBe("workspace_archived");
     expect(f.inspectWorkspaceRecovery).toHaveBeenCalledWith("workspace-a");
     expect(f.daemon.restoreWorkspace).not.toHaveBeenCalled();
     Object.assign(f.workspaces[0]!, { archivedAt: null, archivingAt: "2026-10-28T00:00:00Z" });
@@ -116,7 +112,6 @@ describe("task operation availability", () => {
     expect(availability.issue).toBeNull();
     expect(availability.blocked.unarchive).toBeUndefined();
     expect(availability.blocked.rename?.code).toBe("workspace_archived");
-    expect(availability.blocked.autoTitle?.code).toBe("workspace_archived");
     expect(f.daemon.restoreWorkspace).not.toHaveBeenCalled();
     expect(await taskUpdateIssue(f.source as never, f.api)).toEqual({ code: "directory_missing", detail: f.source.agent.cwd });
   });
@@ -129,7 +124,7 @@ describe("task operation availability", () => {
     const availability = (await f.read(f.api, ["a"])).entries[0]!.availability;
     expect(availability.issue).toEqual({ code: "directory_missing", detail: f.source.agent.cwd });
     expect(availability.blocked.unarchive?.code).toBe("directory_missing");
-    expect(Object.keys(availability.blocked)).toEqual(["rename", "autoTitle", "unarchive", "archive", "read", "permission"]);
+    expect(Object.keys(availability.blocked)).toEqual(["rename", "unarchive", "archive", "read", "permission"]);
   });
 
   it("keeps a removed folder blocked when its workspace is active or Paseo cannot recover it", async () => {
@@ -142,7 +137,7 @@ describe("task operation availability", () => {
     f.workspaces.length = 0;
     const unrecoverable = (await f.read(f.api, ["a"])).entries[0]!.availability;
     expect(unrecoverable.issue).toEqual({ code: "directory_missing", detail: f.source.agent.cwd });
-    expect(Object.keys(unrecoverable.blocked)).toEqual(["rename", "autoTitle", "unarchive", "archive", "read", "permission"]);
+    expect(Object.keys(unrecoverable.blocked)).toEqual(["rename", "unarchive", "archive", "read", "permission"]);
   });
 
   it("does not substitute another active workspace at the same directory for the task's own workspace", async () => {
@@ -207,62 +202,21 @@ describe("task operation availability", () => {
     expect((await f.read(f.api, ["a"])).entries[0]!.availability.issue).toBeNull();
   });
 
-  it.each(["disabled", "error", "unavailable", "loading"])("preserves metadata edits while a %s provider blocks generation and resume", async (status) => {
+  it.each(["disabled", "error", "unavailable", "loading"])("preserves metadata edits while a %s provider blocks unarchive", async (status) => {
     const f = await fixture();
     if (status === "disabled") f.providers[0]!.enabled = false;
     else f.providers[0]!.status = status;
     const state = (await f.read(f.api, ["a"])).entries[0]!.availability;
-    expect(Object.keys(state.blocked)).toEqual(["unarchive", "autoTitle"]);
+    expect(Object.keys(state.blocked)).toEqual(["unarchive"]);
     expect(state.issue?.code).toBe("provider_unavailable");
   });
 
-  it("uses the custom title provider independently of the source provider", async () => {
+  it("checks rename and unarchive support on tasks without a project", async () => {
     const f = await fixture();
-    f.providers[0]!.enabled = false;
-    Object.assign(f.values, { customModel: true, provider: "claude", model: "gpt-5.5" });
-    expect((await f.read(f.api, ["a"])).entries[0]!.availability.blocked.autoTitle).toBeUndefined();
-    expect(f.listModels).toHaveBeenCalledWith("claude");
-  });
-
-  it("blocks automatic titles on a provider that cannot be kept from running tools", async () => {
-    const f = await fixture();
-    f.providers.push({ provider: "grok", enabled: true, status: "ready", modes: [] });
-    Object.assign(f.values, { customModel: true, provider: "grok", model: "gpt-5.5" });
-    const state = (await f.read(f.api, ["a"])).entries[0]!.availability;
-    expect(state.blocked.autoTitle).toEqual({ code: "provider_unrestricted", detail: "grok" });
-    expect(state.blocked.rename).toBeUndefined();
-    f.providers[2]!.modes = [{ id: "ask", colorTier: "safe" }];
-    expect((await f.read(f.api, ["a"])).entries[0]!.availability.blocked.autoTitle).toBeUndefined();
-  });
-
-  it("does not block titles that follow the card's agent, whatever its provider", async () => {
-    const f = await fixture();
-    f.providers.push({ provider: "grok", enabled: true, status: "ready", modes: [] });
-    Object.assign(f.source.agent, { provider: "grok" });
-    Object.assign(f.values, { customModel: false });
-    expect((await f.read(f.api, ["a"])).entries[0]!.availability.blocked.autoTitle?.code).not.toBe("provider_unrestricted");
-  });
-
-  it("keeps metadata writable when only the model catalog request fails", async () => {
-    const f = await fixture();
-    f.listModels.mockRejectedValueOnce(new Error("Catalog unavailable"));
-    const state = (await f.read(f.api, ["a"])).entries[0]!.availability;
-    expect(state).toMatchObject({ issue: { code: "model_unavailable" }, blocked: { autoTitle: { code: "model_unavailable" } } });
-    expect(state.blocked.rename).toBeUndefined();
-  });
-
-  it("checks settings, project placement, model availability and operation capabilities separately", async () => {
-    const f = await fixture();
-    f.values.customModel = true;
-    expect((await f.read(f.api, ["a"])).entries[0]!.availability.issue?.code).toBe("title_settings_invalid");
-    f.values.customModel = false;
     f.source.project = null;
-    expect((await f.read(f.api, ["a"])).entries[0]!.availability.blocked.autoTitle).toBeUndefined();
-    f.source.project = {};
-    f.listModels.mockResolvedValueOnce({ error: null, models: [] });
-    expect((await f.read(f.api, ["a"])).entries[0]!.availability.issue?.code).toBe("model_unavailable");
+    expect((await f.read(f.api, ["a"])).entries[0]!.availability).toEqual({ issue: null, blocked: {} });
     f.canRename.mockReturnValue(false);
     f.canUnarchive.mockResolvedValue(false);
-    expect(Object.keys((await f.read(f.api, ["a"])).entries[0]!.availability.blocked)).toEqual(["autoTitle", "rename", "unarchive"]);
+    expect(Object.keys((await f.read(f.api, ["a"])).entries[0]!.availability.blocked)).toEqual(["rename", "unarchive"]);
   });
 });

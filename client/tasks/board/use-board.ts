@@ -6,12 +6,10 @@ import { confirmDialog } from "../../components/confirm-dialog";
 import { cardStrings } from "../cards/strings";
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { usePaseo, useSettings } from "@getpaseo/plugin/client";
-import { useTitleUpdateControl } from "../actions/title-update";
-import { TITLE_GENERATION_SETTINGS } from "../../../shared/title-generation";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import type { PaseoApi } from "@getpaseo/client";
 import { DEFAULT_TASKS_SETTINGS, TASKS_SETTINGS, effectiveCard, type CardSettings, type LaneWidth, type TasksSettings } from "../../../shared/tasks-settings";
-import { permissionButtons, respondToPermission, useArchiveControl, useReadControl, useStopControl, useSubagentArchiveControl, useUnarchiveControl, useUnreadControl, type ArchiveControl, type PermissionButton, type ReadControl, type StopControl, type SubagentArchiveControl, type UnreadControl } from "../actions";
+import { permissionButtons, respondToPermission, useArchiveControl, useReadControl, useStopControl, useSubagentArchiveControl, useUnarchiveControl, useUnreadControl, type PermissionButton, type ReadControl, type StopControl, type SubagentArchiveControl, type UnreadControl } from "../actions";
 import type { CardCallbacks, TaskClock } from "../cards";
 import { filterLanes, openedTask, setTasksArchivedLane, subagentCardsOf, useTasks, withSubagentCards, type TasksHandle } from "../data";
 import { cardApi, hostApi } from "../data/route-owner";
@@ -19,7 +17,7 @@ import { cardOnHost } from "../data/all-hosts";
 import { useSearchFirstPrompts, type SearchCoverageControl } from "../data/search-first-prompts";
 import { useSearchConversations } from "../data/search-conversations";
 import { useTasksLanguage, type TasksLanguage } from "../i18n";
-import { LANE_ORDER, boardLaneOrder, canFocusHost, hostKeyOf, opensInPaseo, openOnHost, readKey, remoteCard, remoteUnarchiveBlocked, searchMessageKey, taskKey, turnRunning, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskPermission } from "../model";
+import { LANE_ORDER, boardLaneOrder, canFocusHost, hostKeyOf, opensInPaseo, openOnHost, readKey, remoteCard, remoteUnarchiveBlocked, searchMessageKey, turnRunning, type BoardFilters, type LaneId, type LaneModel, type TaskCard, type TaskHost, type TaskPermission } from "../model";
 
 import { useDeviceTasksPreferences } from "../device-preferences";
 import { DEFAULT_CARD_TITLE_LINES, type CardTitleLineCount } from "../device-store";
@@ -518,43 +516,18 @@ export function useBoard(
   const verifyUnarchive = useCallback((agentId: string) => ownTasks.current.refreshParent(agentId), []);
   const unarchive = useUnarchiveControl({ available: stop.available, verify: verifyUnarchive, toast });
   const archive = useArchiveControl({ paseo: boardApi, toast });
-  const titleUpdates = useTitleUpdateControl(paseo);
-  // Follow automatic titles while their source tasks are running.
-  const titleSettings = useSettings(TITLE_GENERATION_SETTINGS);
-  const automaticTitles = titleSettings.status === "ready" && titleSettings.values.afterFirstReply;
-  const turnsRunning = useRef<ReadonlySet<string> | null>(null);
-  // This host's running tasks, from its own store: titles come from this plugin's server, which only knows its own host's agents,
-  // and a host filter that leaves the host out does not stop the turns there.
   const ownById = ownAvailability.tasks.byId;
   const ownExtraParents = ownAvailability.tasks.extraProviderParents;
-  const ownReady = ownAvailability.tasks.ready;
-  useEffect(() => {
-    if (!ownReady) return;
-    const running = new Set<string>();
-    for (const [id, card] of ownById) if (turnRunning(card) && !remoteCard(card)) running.add(id);
-    if (turnsRunning.current) {
-      for (const id of running) {
-        if (!turnsRunning.current.has(id) && automaticTitles) titleUpdates.attach(id);
-      }
-      // Filtered subscriptions can remove a card before its next snapshot arrives.
-      for (const id of turnsRunning.current) if (!ownById.has(id)) running.add(id);
-    }
-    turnsRunning.current = running;
-  }, [ownById, ownReady, automaticTitles, titleUpdates]);
-  const revealingTitles = useSyncExternalStore(titleUpdates.subscribe, titleUpdates.revealing, titleUpdates.revealing);
-  const previousTitleLanes = useRef(tasks.lanes);
-  const titleLanes = useMemo(() => holdRevealingTitles(previousTitleLanes.current, tasks.lanes, revealingTitles), [tasks.lanes, revealingTitles]);
-  previousTitleLanes.current = titleLanes;
   const { stoppedManually, noteRunning, reconcile, restored } = stop;
   const stoppedIds = useMemo(() => restoredStops(stoppedManually, restored, tasks.byId), [stoppedManually, restored, tasks.byId]);
   // Every card the board can draw: the store's, with a card for each provider subagent.
   const unfiltered = useMemo(
-    () => withSubagentCards(withStopReasons(titleLanes, stoppedIds, strings.stoppedManually), {
+    () => withSubagentCards(withStopReasons(tasks.lanes, stoppedIds, strings.stoppedManually), {
       showArchived,
       extraParents: tasks.extraProviderParents,
       historyWindowMs: tasks.historyWindowMs,
     }),
-    [titleLanes, stoppedIds, strings.stoppedManually, showArchived, tasks.extraProviderParents, tasks.historyWindowMs],
+    [tasks.lanes, stoppedIds, strings.stoppedManually, showArchived, tasks.extraProviderParents, tasks.historyWindowMs],
   );
   const [fullConversationSearch, setFullConversationSearchState] = useState(false);
   const firstPrompts = useSearchFirstPrompts(boardApi, unfiltered, filters.query, !searchCancelled && !fullConversationSearch);
@@ -730,13 +703,13 @@ export function useBoard(
     }
     for (const id of LANE_ORDER) {
       if (id === "archived") continue;
-      for (const card of titleLanes[id].cards) {
+      for (const card of tasks.lanes[id].cards) {
         if (!card.children.some((child) => child.kind === "provider")) continue;
         for (const sub of subagentCardsOf(card)) index(sub);
       }
     }
     return { byExact, byId, ambiguousIds };
-  }, [unfiltered, titleLanes]);
+  }, [unfiltered, tasks.lanes]);
 
   const unfilteredRef = useRef(unfiltered);
   unfilteredRef.current = unfiltered;
@@ -895,7 +868,6 @@ export function useBoard(
 
   const callbacks = useMemo<CardCallbacks>(
     () => ({
-      titleUpdates,
       // Judged on the search and cards on screen, as the first-message reads are.
       onSearchPromptRetry: (card) => {
         if (acting.current.fullConversationSearch) {
@@ -961,7 +933,7 @@ export function useBoard(
       onFilter: (card, by) => setParams((current) => filterToCard(current, card, latest.current.tasks.workspaces, by)),
       filterState: (card) => cardFilterState(paramsRef.current, card, latest.current.tasks.workspaces),
     }),
-    [hasNavigation, focusAvailable, focusHost, stopAvailable, readAvailable, pressRead, unarchiveAvailable, hostFilterShown, pressUnarchive, open, handlers, setParams, titleUpdates, write, cardById, conversations.status, retryFirstPrompt, questionDialog],
+    [hasNavigation, focusAvailable, focusHost, stopAvailable, readAvailable, pressRead, unarchiveAvailable, hostFilterShown, pressUnarchive, open, handlers, setParams, write, cardById, conversations.status, retryFirstPrompt, questionDialog],
   );
 
   const guardedRead = useMemo(() => ({
@@ -1149,39 +1121,6 @@ function sameFields(left: CardSettings, right: CardSettings): boolean {
   if (left === right) return true;
   const keys = Object.keys(right) as (keyof CardSettings)[];
   return keys.length === Object.keys(left).length && keys.every((key) => left[key] === right[key]);
-}
-
-/** Defer a revealing card's title update and position, leaving other updates and lane changes live. */
-export function holdRevealingTitles(last: Record<LaneId, LaneModel>, next: Record<LaneId, LaneModel>, revealing: ReadonlySet<string>): Record<LaneId, LaneModel> {
-  if (revealing.size === 0) return next;
-  let out = next;
-  for (const lane of LANE_ORDER) {
-    const current = new Map<string, TaskCard>();
-    for (const card of next[lane].cards) {
-      if (!card.subagent) current.set(taskKey(card), card);
-    }
-    // Only between two snapshots of one task: another host's task under the id takes the row at once.
-    const held = last[lane].cards.filter((card) => {
-      const updated = current.get(taskKey(card));
-      // Titles are revealed for the board's own tasks only (this plugin's server knows no other host's): a remote card under a revealing id is not held.
-      return revealing.has(card.id) && !remoteCard(card) && !card.subagent && updated !== undefined && updated.title !== card.title;
-    });
-    if (held.length === 0) continue;
-    const heldKeys = new Set(held.map((card) => taskKey(card)));
-    const cards = next[lane].cards.filter((card) => !heldKeys.has(taskKey(card)) || card.subagent);
-    for (const card of held) {
-      const updated = current.get(taskKey(card))!;
-      // Keep the old row identity and sort keys through a rename-only update.
-      // Update autoReadTimeline, closed, status, and availability for reads and operation guards.
-      // Other same-lane fields can lag until the reveal ends.
-      const pinned = card.autoReadTimeline === updated.autoReadTimeline && card.closed === updated.closed &&
-        card.status === updated.status && card.availability === updated.availability
-        ? card : { ...card, autoReadTimeline: updated.autoReadTimeline, closed: updated.closed, status: updated.status, availability: updated.availability };
-      cards.splice(Math.min(last[lane].cards.indexOf(card), cards.length), 0, pinned);
-    }
-    out = { ...out, [lane]: { ...next[lane], cards } };
-  }
-  return out;
 }
 
 /** `next`, with each lane that did not change taken from `last`; `last` itself when none did. */

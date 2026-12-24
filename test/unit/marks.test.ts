@@ -12,22 +12,20 @@ import {
   MARK_IDS,
   MONO_MARKS,
   readMark,
-  seedMarkBitmaps,
   setMarkLoader,
   useMarkBitmap,
 } from "../../client/components/marks";
 import contribute from "../../index.server";
 import { MARK_BITMAPS } from "../../server/mark-bitmaps";
 import { markBitmapsRpc } from "../../shared/mark-rpc";
-import { mcpServiceIcon } from "../../client/tools/mcp-service-icon";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const globals = globalThis as { __beautifulChatMarkBitmaps?: unknown };
+const globals = globalThis as { __onlyTheBoardMarkBitmaps?: unknown };
 
 afterEach(() => {
   setMarkLoader(null);
-  delete globals.__beautifulChatMarkBitmaps;
+  delete globals.__onlyTheBoardMarkBitmaps;
 });
 
 function Probe({ id, seen }: { id: string; seen: Map<string, string | null | undefined> }) {
@@ -61,23 +59,23 @@ describe("brand marks", () => {
   it("are read in one request for everything a paint needs", async () => {
     const load = vi.fn(answer);
     setMarkLoader(load);
-    const seen = await render(["devicon:typescript", "brand:git", "lobe:claude"]);
+    const seen = await render(["lobe:gemini", "lobe:codex", "lobe:claude"]);
     await act(async () => {
       await vi.waitFor(() => expect(seen.get("lobe:claude")).toBe(MARK_BITMAPS["lobe:claude"]));
     });
     expect(load).toHaveBeenCalledTimes(1);
-    expect(load.mock.calls[0]![0].sort()).toEqual(["brand:git", "devicon:typescript", "lobe:claude"]);
-    expect(seen.get("brand:git")).toBe(MARK_BITMAPS["brand:git"]);
+    expect(load.mock.calls[0]![0].sort()).toEqual(["lobe:claude", "lobe:codex", "lobe:gemini"]);
+    expect(seen.get("lobe:codex")).toBe(MARK_BITMAPS["lobe:codex"]);
   });
 
   it("are pending while on their way and unavailable when the daemon cannot answer", async () => {
     let fail!: (error: Error) => void;
     setMarkLoader(() => new Promise((_, reject) => (fail = reject)));
-    const seen = await render(["devicon:rust"]);
-    expect(seen.get("devicon:rust")).toBeUndefined();
+    const seen = await render(["provider:pi"]);
+    expect(seen.get("provider:pi")).toBeUndefined();
     await act(async () => {
       fail(new Error("offline"));
-      await vi.waitFor(() => expect(seen.get("devicon:rust")).toBeNull());
+      await vi.waitFor(() => expect(seen.get("provider:pi")).toBeNull());
     });
     expect(readMark("not:a-mark")).toBeNull();
     expect(readMark(undefined)).toBeNull();
@@ -85,39 +83,22 @@ describe("brand marks", () => {
 
   it("are drawn at once after a reconnect re-evaluates the bundle", async () => {
     setMarkLoader(answer);
-    const first = await render(["devicon:go"]);
+    const first = await render(["provider:paseo"]);
     await act(async () => {
-      await vi.waitFor(() => expect(first.get("devicon:go")).toBe(MARK_BITMAPS["devicon:go"]));
+      await vi.waitFor(() => expect(first.get("provider:paseo")).toBe(MARK_BITMAPS["provider:paseo"]));
     });
 
     setMarkLoader(null);
     const load = vi.fn(() => new Promise<Record<string, string>>(() => {}));
     setMarkLoader(load);
-    const second = await render(["devicon:go"]);
-    expect(second.get("devicon:go")).toBe(MARK_BITMAPS["devicon:go"]);
+    const second = await render(["provider:paseo"]);
+    expect(second.get("provider:paseo")).toBe(MARK_BITMAPS["provider:paseo"]);
     expect(load).not.toHaveBeenCalled();
-  });
-
-  it("loads the Pinky face when earlier marks are cached", async () => {
-    seedMarkBitmaps({
-      "brand:pinky": "old-filled-mark",
-      "brand:pinky-outline": "old-outline-mark",
-      "brand:pinky-face": "old-face-mark",
-    });
-    const load = vi.fn(answer);
-    setMarkLoader(load);
-    const id = mcpServiceIcon("pinky")!;
-    const seen = await render([id]);
-    await act(async () => {
-      await vi.waitFor(() => expect(seen.get(id)).toBe(MARK_BITMAPS[id]));
-    });
-    expect(id).toBe("brand:pinky-face-large");
-    expect(load).toHaveBeenCalledWith(expect.arrayContaining([id]));
   });
 
   it("are answered by the daemon for known ids only", async () => {
     const handlers = new Map<string, (input: unknown) => Promise<unknown>>();
-    contribute({
+    const stop = contribute({
       registerSettings() { return { read: async () => ({ status: "invalid", revision: "test", error: "test" }), subscribe: () => () => {} }; },
       on() { return () => {}; },
       before() { return () => {}; },
@@ -125,11 +106,15 @@ describe("brand marks", () => {
         handlers.set(contract.name, handler);
       },
     } as never);
+    expect([...handlers.keys()].filter((name) => !name.startsWith("tasks.")).sort())
+      .toEqual(["file.home", "marks.bitmaps", "turns.last"]);
+    expect(handlers.has("tasks.rename")).toBe(true);
     const handler = handlers.get(markBitmapsRpc.name)!;
     const out = markBitmapsRpc.output.parse(
-      await handler(markBitmapsRpc.input.parse({ ids: ["brand:git", "toString", "nope"] })),
+      await handler(markBitmapsRpc.input.parse({ ids: ["lobe:codex", "toString", "nope"] })),
     );
-    expect(out.bitmaps).toEqual({ "brand:git": MARK_BITMAPS["brand:git"] });
+    expect(out.bitmaps).toEqual({ "lobe:codex": MARK_BITMAPS["lobe:codex"] });
+    stop();
   });
 
   it("stay out of the client bundle", () => {

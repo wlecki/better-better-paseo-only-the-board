@@ -39,7 +39,7 @@ describe.skipIf(!paseoBin())("scoped archive with the installed private daemon",
     seed(ids.treeGrandchild!, ids.treeChild!, b, cwdB);
     await daemon.start();
     await installDirectoryPlugin(daemon, path.resolve(__dirname, "lane-provider"), "bp-lanes");
-    connection = await connect(daemon.host, "better-paseo-integration-archive");
+    connection = await connect(daemon.host, "only-the-board-integration-archive");
   }, 600_000);
 
   afterAll(async () => {

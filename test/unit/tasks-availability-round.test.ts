@@ -1,13 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { createTaskAvailability } from "../../server/tasks/availability";
-import { titleGenerationSettingsSchema } from "../../shared/title-generation";
 import { createFakePaseo, makeAgent, makeWorkspace } from "./helpers/fake-paseo";
 
 function fixture() {
-  const agents = Array.from({ length: 207 }, (_, index) => makeAgent({ id: `agent-${String(index).padStart(3, "0")}`, cwd: "/tmp", workspaceId: "ws", provider: "codex", model: "model" }));
-  const fake = createFakePaseo({ agents, workspaces: [makeWorkspace({ id: "ws", background: true })], providerEntries: [{ provider: "codex", enabled: true, status: "ready" }], models: { codex: [{ id: "model", isSelectable: true } as never] } });
-  const settings = { read: async () => ({ status: "ready" as const, revision: "1", values: titleGenerationSettingsSchema.parse({}) }), subscribe: () => () => {} };
-  const read = createTaskAvailability(settings, () => true, async () => true, async () => null);
+  const agents = Array.from({ length: 207 }, (_, index) => makeAgent({ id: `agent-${String(index).padStart(3, "0")}`, cwd: "/tmp", workspaceId: "ws", provider: "codex" }));
+  const fake = createFakePaseo({ agents, workspaces: [makeWorkspace({ id: "ws", background: true })], providerEntries: [{ provider: "codex", enabled: true, status: "ready" }] });
+  const read = createTaskAvailability(() => true, async () => true, async () => null);
   return { fake, agents, read };
 }
 

@@ -166,7 +166,7 @@ export function createCodexSubagentFacts(options: CodexSubagentFactsOptions = {}
       if (reported.size >= REPORTED_KEPT) reported.clear();
     }
     reported.set(line, at);
-    console.error(`[better-paseo] codex subagent facts: ${line}`);
+    console.error(`[only-the-board] codex subagent facts: ${line}`);
   });
 
   function providerOf(parentAgentId: string): Promise<string | null> {

@@ -4,8 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import "./helpers/quiet-renderer";
 
 vi.hoisted(() => { (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true; });
-const translateRpc = vi.hoisted(() => vi.fn());
-const familyRpc = vi.hoisted(() => vi.fn(async () => ({ codex: false })));
+const rpc = vi.hoisted(() => vi.fn());
 const clipboard = vi.hoisted(() => ({ copyText: vi.fn(async (_text: string) => {}), show: vi.fn() }));
 const providerHost = vi.hoisted(() => ({}));
 const modalRenders = vi.hoisted(() => ({ count: 0 }));
@@ -21,7 +20,7 @@ vi.mock("react-native", async () => {
 vi.mock("@getpaseo/plugin/client", () => ({
   useSettings: () => ({ status: "loading" }),
   usePaseo: () => providerHost,
-  useRpc: (rpc?: { name?: string }) => rpc?.name === "provider.family" ? familyRpc : translateRpc,
+  useRpc: () => rpc,
 }));
 vi.mock("@getpaseo/plugin/client/ui", async () => {
   const rn = await import("./helpers/rn-mock");
@@ -50,10 +49,6 @@ import type { TaskCard, TaskHost } from "../../client/tasks/model";
 import { agentPillColors, hostPillColors, neutralPillColors } from "../../client/tasks/cards/brand-mark";
 import { taskTokens } from "../../client/tasks/cards/tokens";
 import { DEFAULT_HOST_BADGE } from "../../client/tasks/board/host-badges";
-import { InlineTranslation } from "../../client/translation/inline";
-import { SelectionTranslationScope } from "../../client/translation/ui";
-import { MarkdownView } from "../../client/components/markdown/markdown-view";
-import { DEFAULT_TIMELINE_TRANSLATION_SETTINGS, publishTranslationSettings, resetTranslationSettingsStoreForTests } from "../../client/translation/settings-store";
 
 const theme = { colors: { surface0: "#fff", surface1: "#eee", surface2: "#ddd", border: "#ccc", foreground: "#111", foregroundMuted: "#666", accent: "#36c", accentForeground: "#fff", statusWarning: "#960", statusDanger: "#c33", statusSuccess: "#393" } };
 const question = { header: "Original header", question: "Full question\nSecond line", options: [{ label: "Keep, unchanged", description: "Full explanation", preview: "Preview\nSecond line" }, { label: "Reject" }], multiSelect: false, isOther: true };
@@ -202,30 +197,31 @@ describe("task question dialog", () => {
     await act(async () => scroller().props.onLayout());
     expect(keyboard.scrollToEnd).not.toHaveBeenCalled();
   });
-  it.each(["web", "ios", "android"])("expands long previews without selecting the option on %s", async (platform) => {
+  it.each(["web", "ios", "android"])("shows full selectable previews without selecting an option on %s", async (platform) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
     const preview = "First\nSecond\nThird\nFourth\nFifth\nLast";
     const current = card({ questions: [{ ...question, options: [{ label: "Long", description: "", preview }, { label: "Short", description: "", preview: "Short preview" }] }] });
     const { store } = await mount(current);
-    const stopPropagation = vi.fn();
-    const previewText = () => tree!.root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-question-preview")[0]!;
-    expect(tree!.root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-question-preview-toggle")).toHaveLength(1);
-    expect(previewText().props.numberOfLines).toBe(4);
-    await act(async () => host("task-question-preview-toggle").props.onPress({ stopPropagation }));
-    expect(stopPropagation).toHaveBeenCalledOnce();
+    const previews = tree!.root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-question-preview");
+    expect(previews.map((node) => node.props.children)).toEqual([preview, "Short preview"]);
+    for (const node of previews) {
+      expect(node.props.selectable).toBe(true);
+      expect(node.props.numberOfLines).toBeUndefined();
+    }
     expect(store.get()?.draft.selections).toEqual({});
-    expect(previewText().props.numberOfLines).toBeUndefined();
-    expect(JSON.stringify(tree!.toJSON())).toContain("Last");
-    await act(async () => host("task-question-preview-toggle").props.onPress({ stopPropagation }));
-    expect(previewText().props.numberOfLines).toBe(4);
     await act(async () => host("task-question-option-0-0").props.onPress());
     expect(store.get()?.draft.selections[0]).toEqual([0]);
   });
   it.each(["web", "ios", "android"])("renders full content and context with separately scrollable content and fixed actions on %s", async (platform) => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = platform;
     await mount();
-    const rendered = JSON.stringify(tree!.toJSON());
-    for (const text of [question.question, question.options[0]!.description, question.options[0]!.preview, "Task context"]) expect(rendered).toContain(JSON.stringify(text).slice(1, -1));
+    const field = host("task-question-field");
+    const text = field.findAll((node) => (node.type as unknown) === "Text" && node.props.selectable)
+      .map((node) => node.children.join(""));
+    expect(text).toContainEqual(expect.stringContaining(question.header));
+    expect(text).toEqual(expect.arrayContaining([question.question, ...question.options.map((option) => option.label), question.options[0]!.description, question.options[0]!.preview]));
+    expect(host("task-question-option-0-0").props.accessibilityLabel).toBe(question.options[0]!.label);
+    expect(JSON.stringify(tree!.toJSON())).toContain("Task context");
     expect(host("task-question-submit").props.disabled).toBe(true);
     const modal = tree!.root.findByType("ModalContent" as never);
     expect(modal.props.scrollable).toBe(false);
@@ -627,16 +623,16 @@ describe("agent note above the question", () => {
     await act(async () => { store.open(current); tree = TestRenderer.create(<TaskQuestionDialog store={store} paseo={paseo as never} cardById={() => current} submit={vi.fn(async () => {})} theme={theme} language="zh" />); });
   }
 
-  it.each(["codex", "claude", "antigravity"])("renders the question note using the %s timeline rules", async (provider) => {
+  const noteText = () => host("task-question-note").find((node) => (node.type as unknown) === "Text" && node.props.selectable).props.children;
+
+  it.each(["codex", "claude", "antigravity"])("keeps %s directives literal in the selectable note", async (provider) => {
     const directive = '::browser-complete{title="Finished"}';
     const entries = [rows[0], { item: { type: "assistant_message", text: directive } }, rows[2]];
     const { paseo } = timeline([{ error: null, entries }]);
     const current = { ...asked(), provider };
     const store = createQuestionDialogStore();
     await act(async () => { store.open(current); tree = TestRenderer.create(<TaskQuestionDialog store={store} paseo={paseo as never} cardById={() => current} submit={vi.fn(async () => {})} theme={theme} language="zh" />); });
-    expect(shown()).toContain("Finished");
-    expect(tree!.root.findByType(MarkdownView).props).toMatchObject({ text: directive, codexDirectives: provider === "codex", assistantReply: true });
-    expect(shown()).not.toContain("::browser-complete");
+    expect(noteText()).toBe(directive);
   });
 
   it("shows what the agent wrote before an async question, not the reply after it", async () => {
@@ -650,45 +646,17 @@ describe("agent note above the question", () => {
     expect(shown()).toContain("需要处理两项");
     expect(shown()).not.toContain("等待方案确认");
     expect(shown()).not.toContain("---");
-    const [translate] = tree!.root.findAllByType(InlineTranslation).filter((node) => node.props.kind === "assistant_message");
-    expect(translate!.props).toMatchObject({ agentId: current.id, kind: "assistant_message" });
-    expect(translate!.props.text).toContain("需要处理两项");
-    const translateButton = host("task-question-note-translate");
+    expect(noteText()).toBe(plan);
     const copyButton = host("task-question-note-copy");
-    await act(async () => { translateButton.props.onHoverIn(); copyButton.props.onHoverIn(); });
-    expect(host("task-question-note-translate-fill").props.style).toEqual(host("task-question-note-copy-fill").props.style);
+    await act(async () => copyButton.props.onHoverIn());
     expect(host("task-question-note-copy-fill").props.style).toMatchObject({ width: 24, height: 24, borderRadius: 6 });
-    expect(copyButton.props.style).toEqual(translateButton.props.style);
-    expect(host("task-question-note-actions").props.style).toMatchObject({ flexDirection: "row", alignItems: "center" });
     expect(copyButton.props.style).toMatchObject({ width: 28, height: 28 });
-    expect(tree!.root.findByType(SelectionTranslationScope).props).toMatchObject({ agentId: current.id, kind: "assistant_message" });
+    await act(async () => copyButton.props.onPress());
+    expect(clipboard.copyText).toHaveBeenLastCalledWith(plan);
     // The note sits between the task and the question.
     const order = ["task-question-context", "task-question-note", "task-question-field"].map((id) => shown().indexOf(`"testID":"${id}"`));
     expect(order[0]).toBeGreaterThanOrEqual(0);
     expect(order).toEqual([...order].sort((a, b) => a - b));
-  });
-
-  it("translates the note in place and restores the original without disturbing the answer", async () => {
-    translateRpc.mockReset().mockResolvedValue({ state: "done", translation: "Translated note", targetLanguageCode: "zh-CN", origin: "https://api.example.test", model: "model" });
-    try {
-      const { paseo } = timeline([{ error: null, entries: rows }]);
-      const store = createQuestionDialogStore();
-      const current = asked();
-      await act(async () => { store.open(current); tree = TestRenderer.create(<TaskQuestionDialog store={store} paseo={paseo as never} cardById={() => current} submit={vi.fn(async () => {})} theme={theme} language="zh" />); });
-      await act(async () => { await publishTranslationSettings({ ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: true, mode: "openai", endpoint: "https://api.example.test/v1", endpointModel: "model" }, "question-note"); });
-      await act(async () => host("task-question-option-0-0").props.onPress());
-      await act(async () => host("task-question-note-translate").props.onPress({ stopPropagation() {} }));
-      await vi.waitFor(() => expect(shown()).toContain("Translated note"));
-      expect(shown()).not.toContain("需要处理两项");
-      expect(tree!.root.findAllByType("HostModal" as never)).toHaveLength(1);
-      expect(store.get()?.draft.selections[0]).toEqual([0]);
-      await act(async () => host("task-question-note-translate").props.onPress({ stopPropagation() {} }));
-      expect(shown()).toContain("需要处理两项");
-      expect(shown()).not.toContain("Translated note");
-      expect(translateRpc).toHaveBeenCalledOnce();
-    } finally {
-      await act(async () => resetTranslationSettingsStoreForTests());
-    }
   });
 
   it("keeps reading another host's note from that host once its card has left the board", async () => {
@@ -709,7 +677,7 @@ describe("agent note above the question", () => {
     expect(local.refetch).not.toHaveBeenCalled();
   });
 
-  it("resolves the note's relative links against the task's directory, taken when the question opened", async () => {
+  it("keeps relative links as text after the remote card leaves the board", async () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     try {
       const studio = { id: "studio", label: "Studio", local: false, online: true };
@@ -722,32 +690,33 @@ describe("agent note above the question", () => {
       const element = () => <TaskQuestionDialog store={store} paseo={timeline([]).paseo as never} cardById={() => shownCard} submit={vi.fn(async () => {})} theme={theme} language="zh" />;
       await act(async () => { store.open(current); tree = TestRenderer.create(element()); });
       await act(async () => { await vi.waitFor(() => expect(remote.refetch).toHaveBeenCalled()); });
-      // The card leaves the board; the dialog keeps the directory it opened with.
       shownCard = undefined;
       await act(async () => { tree!.update(element()); });
       const link = tree!.root.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "link");
-      expect(link.map((node) => node.props.accessibilityLabel)).toContain(`${current.location.cwd}/logs/run.txt`);
+      expect(link).toHaveLength(0);
+      expect(noteText()).toBe("See [the log](./logs/run.txt).");
     } finally {
       delete (globalThis as { __rnMockOS?: string }).__rnMockOS;
     }
   });
 
-  it("loads a temporary image in the compact dialog using the asking agent's original note", async () => {
+  it("shows image references as text in the compact dialog without fetching them", async () => {
     const path = "/tmp/example/small.png";
     const timestamp = "2026-11-13T08:51:57Z";
     const entries = [rows[0], { timestamp, item: { type: "assistant_message", text: "![preview](" + path + ")\n\nChoose a draft." } }, rows[2]];
     const { paseo } = timeline([{ error: null, entries }]);
     const current = asked();
     const store = createQuestionDialogStore();
-    translateRpc.mockResolvedValueOnce({ dataUri: "data:image/png;base64,AA==", width: 1, height: 1, error: null });
+    rpc.mockClear();
     await act(async () => {
       store.open(current);
       tree = TestRenderer.create(<TaskQuestionDialog store={store} paseo={paseo as never} cardById={() => current} submit={vi.fn(async () => {})} theme={theme} language="zh" compact />);
     });
-    expect(shown()).toContain("data:image/png;base64,AA==");
-    expect(translateRpc).toHaveBeenCalledWith({
-      path, cwd: current.location.cwd, agentId: current.id, imageBatch: [path], imageReplyAt: Date.parse(timestamp),
-    });
+    expect(noteText()).toBe(`![preview](${path})\n\nChoose a draft.`);
+    const note = host("task-question-note").find((node) => String(node.type) === "Text" && node.props.selectable);
+    const style = Object.assign({}, ...[note.props.style].flat(4));
+    expect(host("task-question-note-text").props.style.maxHeight).toBe(4 * style.lineHeight);
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it("reads none of another host's note images on this machine", async () => {
@@ -756,15 +725,14 @@ describe("agent note above the question", () => {
     const entries = [rows[0], { timestamp: "2026-11-13T08:51:57Z", item: { type: "assistant_message", text: note } }, rows[2]];
     const remote = timeline([{ error: null, entries }]);
     setHostApi(studio, remote.paseo as never);
-    translateRpc.mockClear();
+    rpc.mockClear();
     const store = createQuestionDialogStore();
     const current = { ...asked(), host: studio };
     await act(async () => { store.open(current); tree = TestRenderer.create(<TaskQuestionDialog store={store} paseo={timeline([]).paseo as never} cardById={() => current} submit={vi.fn(async () => {})} theme={theme} language="zh" />); });
     await act(async () => { await vi.waitFor(() => expect(remote.refetch).toHaveBeenCalled()); });
     await act(async () => { for (let index = 0; index < 8; index += 1) await Promise.resolve(); });
-    expect(host("task-question-note")).toBeDefined();
-    // Every RPC of this plugin's server answers through this mock: none is asked for a path of Studio's.
-    expect(translateRpc.mock.calls.filter(([input]) => typeof (input as { path?: unknown } | undefined)?.path === "string")).toEqual([]);
+    expect(noteText()).toBe(note);
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it("opens another host's question task on that host", async () => {
@@ -779,28 +747,20 @@ describe("agent note above the question", () => {
     expect(onOpen).toHaveBeenCalledWith(opened.id, studio);
   });
 
-  it("takes no title, translation or Open from a same-id card of another host", async () => {
-    translateRpc.mockReset();
-    try {
-      const studio = { id: "studio", label: "Studio", local: false, online: true };
-      const remote = timeline([{ error: null, entries: rows }, { error: null, entries: rows }]);
-      setHostApi(studio, remote.paseo as never);
-      const local = timeline([{ error: null, entries: rows }]);
-      const store = createQuestionDialogStore();
-      const opened = { ...asked(), host: studio };
-      const ownCopy = { ...asked(), title: "This host's copy", host: { id: "own", label: "This Mac", local: true, online: true } };
-      const onOpen = vi.fn();
-      await act(async () => { store.open(opened); tree = TestRenderer.create(<TaskQuestionDialog store={store} paseo={local.paseo as never} cardById={() => ownCopy} submit={vi.fn(async () => {})} theme={theme} language="zh" onOpen={onOpen} />); });
-      await act(async () => { await publishTranslationSettings({ ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: true, mode: "openai", endpoint: "https://api.example.test/v1", endpointModel: "model" }, "question-same-id"); });
-      expect(shown()).not.toContain("This host's copy");
-      expect(tree!.root.findAll((node) => node.props.testID === "task-question-open")).toHaveLength(0);
-      expect(tree!.root.findAll((node) => node.props.testID === "task-question-translate")).toHaveLength(0);
-      for (const node of tree!.root.findAllByType(InlineTranslation)) expect(node.props.agentId).toBeUndefined();
-      expect(local.refetch).not.toHaveBeenCalled();
-      expect(host("task-question-submit").props.disabled).toBe(true);
-    } finally {
-      await act(async () => resetTranslationSettingsStoreForTests());
-    }
+  it("ignores the title and Open action of a same-id card from another host", async () => {
+    const studio = { id: "studio", label: "Studio", local: false, online: true };
+    const remote = timeline([{ error: null, entries: rows }, { error: null, entries: rows }]);
+    setHostApi(studio, remote.paseo as never);
+    const local = timeline([{ error: null, entries: rows }]);
+    const store = createQuestionDialogStore();
+    const opened = { ...asked(), host: studio };
+    const ownCopy = { ...asked(), title: "This host's copy", host: { id: "own", label: "This Mac", local: true, online: true } };
+    const onOpen = vi.fn();
+    await act(async () => { store.open(opened); tree = TestRenderer.create(<TaskQuestionDialog store={store} paseo={local.paseo as never} cardById={() => ownCopy} submit={vi.fn(async () => {})} theme={theme} language="zh" onOpen={onOpen} />); });
+    expect(shown()).not.toContain("This host's copy");
+    expect(tree!.root.findAll((node) => node.props.testID === "task-question-open")).toHaveLength(0);
+    expect(local.refetch).not.toHaveBeenCalled();
+    expect(host("task-question-submit").props.disabled).toBe(true);
   });
 
   it("refuses an answer opened for another host's question once a same-id card of this host shows instead", async () => {
@@ -835,53 +795,6 @@ describe("agent note above the question", () => {
     expect(after).toHaveBeenCalledTimes(1);
   });
 
-  it("offers no translation for another host's question: this plugin's server does not know its agent", async () => {
-    translateRpc.mockReset();
-    try {
-      const { paseo } = timeline([{ error: null, entries: rows }]);
-      const store = createQuestionDialogStore();
-      const current = { ...asked(), host: { id: "studio", label: "Studio", local: false, online: true } };
-      await act(async () => { store.open(current); tree = TestRenderer.create(<TaskQuestionDialog store={store} paseo={paseo as never} cardById={() => current} submit={vi.fn(async () => {})} theme={theme} language="zh" />); });
-      await act(async () => { await publishTranslationSettings({ ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: true, mode: "openai", endpoint: "https://api.example.test/v1", endpointModel: "model" }, "question-remote"); });
-      await vi.waitFor(() => expect(shown()).toContain("需要处理两项"));
-      expect(tree!.root.findAll((node) => node.props.testID === "task-question-translate")).toHaveLength(0);
-      for (const node of tree!.root.findAllByType(InlineTranslation)) expect(node.props.agentId).toBeUndefined();
-      expect(translateRpc).not.toHaveBeenCalled();
-    } finally {
-      await act(async () => resetTranslationSettingsStoreForTests());
-    }
-  });
-
-  it("translates the question, its header and every option, then restores them, while answers keep the original labels", async () => {
-    translateRpc.mockReset().mockImplementation(async (input: { text: string; sourceKind: string; agentId: string }) => ({ state: "done", translation: `T(${input.text})`, targetLanguageCode: "zh-CN", origin: "https://api.example.test", model: "model" }));
-    try {
-      const store = createQuestionDialogStore();
-      const current = asked();
-      const send = vi.fn(async (_state: import("../../client/tasks/actions/question-dialog").QuestionDialogState) => {});
-      await act(async () => { store.open(current); tree = TestRenderer.create(<TaskQuestionDialog store={store} cardById={() => current} submit={send} theme={theme} language="zh" />); });
-      await act(async () => { await publishTranslationSettings({ ...DEFAULT_TIMELINE_TRANSLATION_SETTINGS, enabled: true, mode: "openai", endpoint: "https://api.example.test/v1", endpointModel: "model" }, "question-fields"); });
-      expect(translateRpc).not.toHaveBeenCalled();
-      await act(async () => host("task-question-translate").props.onPress({ stopPropagation() {} }));
-      const q = current.permission!.questions![0]!;
-      const originals = [q.header, q.question, ...q.options.flatMap((option) => [option.label, option.description ?? ""])].filter(Boolean);
-      await vi.waitFor(() => originals.forEach((text) => expect(shown()).toContain(JSON.stringify(`T(${text})`).slice(1, -1))));
-      expect(translateRpc).toHaveBeenCalledTimes(originals.length);
-      expect(translateRpc.mock.calls.map(([input]) => [input.sourceKind, input.agentId])).toEqual(originals.map(() => ["tool_output", current.id]));
-      await act(async () => host("task-question-option-0-0").props.onPress());
-      expect(host("task-question-option-0-0").props.accessibilityLabel).toBe(q.options[0]!.label);
-      await act(async () => host("task-question-translate").props.onPress({ stopPropagation() {} }));
-      expect(shown()).not.toContain("T(");
-      expect(shown()).toContain(q.options[0]!.label);
-      await act(async () => host("task-question-translate").props.onPress({ stopPropagation() {} }));
-      expect(shown()).toContain("T(");
-      expect(translateRpc).toHaveBeenCalledTimes(originals.length);
-      await act(async () => host("task-question-submit").props.onPress());
-      expect(questionAnswers(send.mock.calls[0]![0].permission.questions!, send.mock.calls[0]![0].draft)).toEqual({ [q.header!]: q.options[0]!.label });
-    } finally {
-      await act(async () => resetTranslationSettingsStoreForTests());
-    }
-  });
-
   it("shows placeholder lines while reading, nothing when the agent wrote nothing, and a retry after a failure", async () => {
     let release!: (page: unknown) => void;
     const slow = timeline([]);
@@ -914,13 +827,11 @@ describe("agent note above the question", () => {
     expect(tree!.root.findAll((node) => node.props.testID === "task-question-note")).toHaveLength(0);
   });
 
-  it("passes imagePaths to question note MarkdownView so images render without the card header", async () => {
+  it("keeps the original image reference selectable in inline questions", async () => {
     const source = createQuestionDialogStore();
     const current = asked();
     const read = { context: { state: "ready" as const, text: "![shot](file:///tmp/question-shot.webp)", timestamp: "2026-11-13T08:51:57Z" }, retry: vi.fn() };
     await act(async () => { tree = TestRenderer.create(<TaskInlineQuestions card={current} source={source} submit={vi.fn(async () => {})} theme={theme} language="zh" context={read} />); });
-    const note = host("task-question-note");
-    expect(note.findByType(MarkdownView).props.imagePaths).toEqual(["/tmp/question-shot.webp"]);
-    expect(note.findAll((node) => node.props.testID === "timeline-image-wrapper").length).toBeGreaterThan(0);
+    expect(noteText()).toBe(read.context.text);
   });
 });

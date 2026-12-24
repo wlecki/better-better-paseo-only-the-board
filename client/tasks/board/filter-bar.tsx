@@ -1,5 +1,4 @@
 import { useHomeDirectory } from "../../state/home-directory";
-import { UPDATE_INDICATOR_COLOR } from "../../ui/update-indicator";
 import React, { memo, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { Animated, Platform, Pressable, View, useWindowDimensions, type LayoutChangeEvent, type TextInput as NativeTextInput } from "react-native";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
@@ -29,9 +28,6 @@ import { FullConversationSwitch, SearchInput } from "./search-loading";
 import { SearchCoverageItems } from "./search-coverage";
 import { tasksSettingsOpener } from "./enabled";
 import { bindBoardRefreshShortcut } from "../../web";
-import { useUpdateIndicator } from "./update-indicator";
-import { SETTINGS_STRINGS } from "../../i18n/settings-page-strings";
-import { useTasksLanguage } from "../i18n";
 import { TASK_TOOLBAR_METRICS } from "../toolbar-metrics";
 import { LANES } from "./navigation";
 import { hostOwnsNavigation } from "./navigation-shortcuts";
@@ -55,9 +51,8 @@ const laneWidthIconSize = (scale: number) => Math.round(16 * Math.max(1, scale))
 
 export type EmptyLanes = { collapsed: boolean; disabled: boolean; onToggle(): void };
 
-function MoreActions({ board, theme, items, updateAvailable }: { board: BoardController; theme: PluginTheme; items: MenuSection["items"]; updateAvailable: boolean }) {
+function MoreActions({ board, theme, items }: { board: BoardController; theme: PluginTheme; items: MenuSection["items"] }) {
   const scale = useTasksFontScale();
-  const updateLabel = SETTINGS_STRINGS[useTasksLanguage()].versionBadge;
   const window = useWindowDimensions();
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
@@ -83,7 +78,7 @@ function MoreActions({ board, theme, items, updateAvailable }: { board: BoardCon
     <RoundButton
       icon="MoreVertical"
       quietOutline
-      label={`${busy ? board.strings.refreshTasks : board.strings.more}${updateAvailable ? `, ${updateLabel}` : ""}`}
+      label={busy ? board.strings.refreshTasks : board.strings.more}
       theme={theme}
       onPress={() => setOpen(!open)}
       busy={busy}
@@ -92,7 +87,6 @@ function MoreActions({ board, theme, items, updateAvailable }: { board: BoardCon
       tip={busy ? `${board.strings.refreshTasks} (⌥R)` : board.strings.more}
       testID="desktop-toolbar-more"
     />
-    {updateAvailable ? <View testID="desktop-more-update-dot" pointerEvents="none" style={{ position: "absolute", bottom: 2, right: 2, width: 4, height: 4, borderRadius: 2, backgroundColor: UPDATE_INDICATOR_COLOR }} /> : null}
     {open ? <CascadeMenu theme={theme} width={menuWidth(200, scale, window.width - MENU_EDGE * 2)} fitContent top={toolbarButtonSize(scale) + 6} align="right" onClose={() => setOpen(false)} testID="desktop-more-menu" sections={[{ key: "more", items: [
       { key: "refresh", label: board.strings.refreshTasks, icon: "RefreshCw", shortcut: "⌥R", disabled: busy, onSelect: press },
       ...items,
@@ -165,8 +159,6 @@ function DesktopToolbarView(props: {
   const searchWidth = Math.min(props.laneWidth + toolbarButtonSize(scale) + 8, actionWidth - toolbarButtonSize(scale) - 8 - (chips.length ? 8 : 0));
   const searchFits = searchWidth >= 140 * Math.max(1, scale) + toolbarButtonSize(scale) + 8;
   const openSettings = tasksSettingsOpener();
-  const updateAvailable = useUpdateIndicator(board.hostId, board.visible);
-  const updateLabel = SETTINGS_STRINGS[useTasksLanguage()].versionBadge;
   const actionCount = (props.filters ? 4 : 1) + Number(!!props.sidebar);
   const compactActions = actionWidth > 0 && actionWidth < actionCount * roundButtonSize(scale) + (1 + Number(!!props.sidebar) + Number(!!props.filters)) * (toolbarButtonSize(scale) - roundButtonSize(scale)) + (actionCount - 1) * TOOLBAR_GAP;
   const moreItems: MenuSection["items"] = [
@@ -175,7 +167,7 @@ function DesktopToolbarView(props: {
       { key: "archived", label: strings.archivedLane.row, shortcut: "⇧A", checked: board.showArchived, onSelect: () => board.setShowArchived(!board.showArchived) },
     ] : []),
     { key: "empty-groups", label: board.showEmptyGroups ? strings.emptyGroups.hide : strings.emptyGroups.show, icon: board.showEmptyGroups ? "EyeOff" : "Eye", shortcut: "G", onSelect: () => board.setShowEmptyGroups(!board.showEmptyGroups) },
-    ...(openSettings ? [{ key: "settings", label: strings.openSettings, accessibilityLabel: updateAvailable ? `${strings.openSettings}, ${updateLabel}` : undefined, icon: "Bolt", shortcut: ",", onSelect: openSettings, trailing: updateAvailable ? <View testID="desktop-settings-update-dot" pointerEvents="none" style={{ width: 4, height: 4, borderRadius: 2, alignSelf: "center", backgroundColor: UPDATE_INDICATOR_COLOR }} /> : undefined }] : []),
+    ...(openSettings ? [{ key: "settings", label: strings.openSettings, icon: "Bolt", shortcut: ",", onSelect: openSettings }] : []),
     ...(compactActions && props.sidebar ? [{ key: "sidebar", label: props.sidebar.open ? strings.sidebar.hide : strings.sidebar.show, onSelect: props.sidebar.onToggle }] : []),
   ];
   const search = (
@@ -311,7 +303,7 @@ function DesktopToolbarView(props: {
         </>
       ) : null}
       </>}
-      <MoreActions board={board} theme={theme} items={moreItems} updateAvailable={updateAvailable && !!openSettings} />
+      <MoreActions board={board} theme={theme} items={moreItems} />
       {!compactActions && props.sidebar ? <SidebarSwitch open={props.sidebar.open} sheet={!!props.sidebar.sheet} onToggle={props.sidebar.onToggle} theme={theme} label={props.sidebar.open ? strings.sidebar.hide : strings.sidebar.show} /> : null}
       </View>
     </View>

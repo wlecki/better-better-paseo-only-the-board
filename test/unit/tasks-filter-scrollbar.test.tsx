@@ -345,39 +345,39 @@ describe("filter sheet scrollbar", () => {
 
     const scroll = render();
     expect(scroll.props.showsVerticalScrollIndicator).toBe(true);
-    expect(scroll.props.dataSet).toEqual({ bcdetails: "inset" });
+    expect(scroll.props.dataSet).toEqual({ otbdetails: "inset" });
     const element = new Element();
-    element.setAttribute("data-bcdetails", scroll.props.dataSet.bcdetails);
-    const css = styles.get("better-paseo-lane-scrollbar")!.textContent;
-    expect(css).toMatch(/\[data-bcdetails="inset"\] \{[^}]*--bc-scroll-thumb: transparent;/);
-    expect(css).toContain('[data-bcdetails="inset"][data-bcscrolling]');
-    expect(css).toContain('[data-bcdetails="inset"][data-bcscrolling]::-webkit-scrollbar-thumb:hover');
-    expect(css).not.toContain('[data-bcdetails="inset"]::-webkit-scrollbar-thumb:hover');
-    expect(css).toMatch(/\[data-bcdetailchat\] \[data-testid="agent-chat-scroll"\] > div \{[^}]*padding-left: 4px !important;[^}]*padding-right: 8px !important;/);
-    expect(element.hasAttribute("data-bcscrolling")).toBe(false);
+    element.setAttribute("data-otbdetails", scroll.props.dataSet.otbdetails);
+    const css = styles.get("only-the-board-lane-scrollbar")!.textContent;
+    expect(css).toMatch(/\[data-otbdetails="inset"\] \{[^}]*--bc-scroll-thumb: transparent;/);
+    expect(css).toContain('[data-otbdetails="inset"][data-otbscrolling]');
+    expect(css).toContain('[data-otbdetails="inset"][data-otbscrolling]::-webkit-scrollbar-thumb:hover');
+    expect(css).not.toContain('[data-otbdetails="inset"]::-webkit-scrollbar-thumb:hover');
+    expect(css).not.toContain("agent-chat-scroll");
+    expect(element.hasAttribute("data-otbscrolling")).toBe(false);
 
     const scrollEvent = () => listeners.get("scroll")!({ target: element } as unknown as Event);
     scrollEvent();
-    expect(element.hasAttribute("data-bcscrolling")).toBe(true);
+    expect(element.hasAttribute("data-otbscrolling")).toBe(true);
     vi.advanceTimersByTime(700);
     scrollEvent();
     vi.advanceTimersByTime(799);
-    expect(element.hasAttribute("data-bcscrolling")).toBe(true);
+    expect(element.hasAttribute("data-otbscrolling")).toBe(true);
     vi.advanceTimersByTime(1);
-    expect(element.hasAttribute("data-bcscrolling")).toBe(false);
+    expect(element.hasAttribute("data-otbscrolling")).toBe(false);
 
     // Each details column has its own idle timer; scrolling one leaves the other hidden.
     const other = new Element();
-    other.setAttribute("data-bcdetails", "inset");
+    other.setAttribute("data-otbdetails", "inset");
     scrollEvent();
-    expect(other.hasAttribute("data-bcscrolling")).toBe(false);
+    expect(other.hasAttribute("data-otbscrolling")).toBe(false);
     vi.advanceTimersByTime(300);
     listeners.get("scroll")!({ target: other } as unknown as Event);
     vi.advanceTimersByTime(500);
-    expect(element.hasAttribute("data-bcscrolling")).toBe(false);
-    expect(other.hasAttribute("data-bcscrolling")).toBe(true);
+    expect(element.hasAttribute("data-otbscrolling")).toBe(false);
+    expect(other.hasAttribute("data-otbscrolling")).toBe(true);
     vi.advanceTimersByTime(300);
-    expect(other.hasAttribute("data-bcscrolling")).toBe(false);
+    expect(other.hasAttribute("data-otbscrolling")).toBe(false);
 
     const footer = renderer!.root.find((node) => typeof node.type === "string" && node.props.testID === "filter-sheet-footer");
     expect(scroll.findAll((node) => node === footer)).toHaveLength(0);

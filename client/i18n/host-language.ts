@@ -1,6 +1,6 @@
 /**
  * Paseo's own UI language, as far as a plugin can see it, reduced to the two
- * languages Better Paseo draws: Chinese or English.
+ * languages the board supports, Chinese and English.
  *
  * The plugin SDK does not say which language Paseo is set to, so this reads
  * what the host persists and what the device says, the way the host does
@@ -201,7 +201,7 @@ function notify(): void {
 // first look would otherwise see the device locale only until the new read
 // lands, so a title drawn then (the board's) could be English over a
 // Chinese body. Until the read lands the last one stands in.
-const REMEMBERED = "__betterPaseoHostLanguagePair";
+const REMEMBERED = "__onlyTheBoardHostLanguagePair";
 
 function rememberedPair(): SettingsPair | null {
   const pair = (globalThis as Record<string, unknown>)[REMEMBERED] as Partial<SettingsPair> | undefined;

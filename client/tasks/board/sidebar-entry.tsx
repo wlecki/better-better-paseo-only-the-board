@@ -1,11 +1,10 @@
-import { pluginRoot } from "../../components/focus-ring";
+import { pluginRoot } from "../../components/text-selection";
 import { useHomeDirectory } from "../../state/home-directory";
 import React, { useCallback, useInsertionEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { Platform, Pressable, View } from "react-native";
 import type { PaseoApi } from "@getpaseo/client";
 import type { PluginSidebarItemProps } from "@getpaseo/plugin/client";
-import { usePaseo, useSettings } from "@getpaseo/plugin/client";
-import { useRpc } from "../../debug/use-rpc";
+import { useRpc, usePaseo, useSettings } from "@getpaseo/plugin/client";
 import { SidebarRow, useToast } from "@getpaseo/plugin/client/ui";
 import { TASKS_SETTINGS, effectiveCard, type SidebarCount, type TasksSettings } from "../../../shared/tasks-settings";
 import { StatusIcon, useTaskTokens } from "../cards";
@@ -29,7 +28,6 @@ import { encodeBoardParams, hostScope, lastBoardParams, pickedHosts, rememberBoa
 import { useBoardIntent } from "./prefetch";
 import { BOARD_STRINGS } from "./strings";
 import { hiddenSubtaskCount } from "./use-board";
-import { loadMark } from "../../debug/load-marks";
 import { HiddenCount } from "./hidden-count";
 import { clearedParams } from "./filter-options";
 import { questionDialogStore, type QuestionDialogState, type QuestionDialogStore } from "../actions/question-dialog";
@@ -62,7 +60,6 @@ export function TasksSidebarEntry(props: PluginSidebarItemProps & { placeholder?
   if (!settings.enabled) return null;
   // Wait for the device opt-out and count mode before subscribing (#94).
   if (!device.ready && !device.error) return <TasksRow {...props} label={BOARD_STRINGS[language].name} />;
-  loadMark("sidebar.full");
   const overview = overviewSupported && device.sidebarOverview;
   const label = BOARD_STRINGS[language].name;
   const countMode = settings.sidebar.count;
@@ -280,7 +277,6 @@ function CountedTasksRow(props: PluginSidebarItemProps & { label: string; mode: 
   const paseo = usePaseo();
   const scope = useBoardCountScope(paseo, props.host.id, props.settings);
   const counts = useAllHostsCounts(props.host, paseo, props.mode === "all", scope, props.beforeRelease, props.sharedRemoteSeen);
-  if (counts.ready) loadMark("counts.ready");
   const { dialog, cards, hidden, hiddenControl, questionDialog, language } = useSidebarQuestionsAndHidden(props, paseo, counts, props.mode, props.dialog, props.committedQuestionsRef);
   const parts = sidebarCountParts(counts, counts.ready ? props.mode : "none");
   const countsAnchor = useRef<View>(null);
@@ -341,7 +337,6 @@ function OverviewTasksEntry(props: PluginSidebarItemProps & { settings: TasksSet
   const { tasks, unscopedTasks } = useAllHostsBoard(host, paseo, own, options, scope.filters.hosts ?? null, props.beforeRelease, options, true, props.sharedRemoteSeen);
 
   const ready = tasks.ready && !tasks.error;
-  if (ready) loadMark("counts.ready");
   const previousCountsRef = useRef<SidebarCounts | null>(null);
   const { lanes, hiddenSubtasks, overviewCounts } = useMemo(() => {
     const expandOpts = {

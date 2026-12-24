@@ -7,7 +7,6 @@ import {
   resetHostLanguageForTests,
   subscribeHostLanguage,
 } from "../../client/i18n/host-language";
-import { resolveLanguage } from "../../client/i18n/settings-strings";
 
 // Paseo's own language as the plugin reads it: the stored setting (web
 // localStorage, native AsyncStorage) and the device locales the host walks.
@@ -50,7 +49,7 @@ describe("the device locales", () => {
     };
     try {
       expect(deviceLocales()).toEqual(["zh-Hans-SG", "en-SG"]);
-      expect(resolveLanguage("system", undefined)).toBe("zh");
+      expect(hostLanguage()).toBe("zh");
     } finally {
       delete (globalThis as { expo?: unknown }).expo;
       if (nav) Object.defineProperty(globalThis, "navigator", nav);
@@ -92,7 +91,7 @@ describe("the host's language setting", () => {
     await flush();
     expect(calls).toBe(1);
     expect(hostLanguage()).toBe("zh");
-    expect(resolveLanguage("system")).toBe("zh");
+    expect(hostLanguage()).toBe("zh");
     // The same blob again announces nothing; a new language does.
     hostLanguageSetting(Date.now() + 5000);
     await flush();

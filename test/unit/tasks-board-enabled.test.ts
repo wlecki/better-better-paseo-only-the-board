@@ -4,7 +4,7 @@ import TestRenderer, { act, type ReactTestInstance } from "react-test-renderer";
 import "./helpers/quiet-renderer";
 import { createFakePaseo, makeAgent, makePlacement, makeWorkspace } from "./helpers/fake-paseo";
 
-// The Tasks board is opt-in: off (or still loading), nothing shows and nothing subscribes.
+// With the board disabled or still loading, nothing shows and nothing subscribes.
 // Uses the real data layer against the fake PaseoApi, so subscriptions are counted.
 
 vi.mock("react-native", async () => {
@@ -40,7 +40,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
     const React = await import("react");
     return {
       SidebarRow: (props: Record<string, unknown> & { trailing?: React.ReactNode }) =>
-        React.createElement("SidebarRow", { label: props.label }, props.trailing),
+        React.createElement("SidebarRow", { label: props.label, onPress: props.onPress }, props.trailing),
     };
   })();
   return { ...fromReactNative, ...fromUi };
@@ -72,15 +72,14 @@ import {
   tasksEnabled,
   tasksSettingsOpener,
 } from "../../client/tasks/board/enabled";
-import { SETTINGS_SCREEN_ID, resetSettingsTab, setSettingsTab, settingsTab } from "../../client/settings-tab";
+import contribute from "../../index.client";
+import { DEFAULT_SIDEBAR_OVERVIEW } from "../../client/tasks/device-preferences";
 import { resetTasksLanguage, resolveTasksLanguage } from "../../client/tasks/i18n";
 import { resetHostLanguageForTests } from "../../client/i18n/host-language";
 import { contributeTasks } from "../../client/tasks/contribute";
 import { DEFAULT_TASKS_SETTINGS as STOCK_SETTINGS } from "../../shared/tasks-settings";
-import { titleLanguageRpc } from "../../shared/title-generation";
 // These tests start from the board and the archived lane both off; the stock settings turn both on.
 const DEFAULT_TASKS_SETTINGS = { ...STOCK_SETTINGS, enabled: false, board: { ...STOCK_SETTINGS.board, showArchived: false } };
-import { resetEnhancerPreferences, updateEnhancerPreferences } from "../../client/preferences";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -96,8 +95,8 @@ const hostProps = { theme, openScreen: vi.fn(), host: { id: "host-1", label: "Lo
 let fake: ReturnType<typeof createFakePaseo>;
 let renderer: ReturnType<typeof TestRenderer.create> | undefined;
 
-function sidebar() {
-  return React.createElement(TasksSidebarEntry, { ...hostProps, currentScreen: null, openScreen: vi.fn(), openPopover: vi.fn() });
+function sidebar(openScreen = vi.fn()) {
+  return React.createElement(TasksSidebarEntry, { ...hostProps, currentScreen: null, openScreen, openPopover: vi.fn() });
 }
 
 function screen() {
@@ -132,10 +131,9 @@ afterEach(async () => {
   renderer = undefined;
   resetTasksEnabled();
   resetTasksLanguage();
-  resetEnhancerPreferences();
 });
 
-describe("Tasks sidebar entry, opt-in", () => {
+describe("Tasks sidebar entry", () => {
   it("draws nothing and subscribes to nothing while the settings load", async () => {
     await mount(sidebar());
     expect(renderer!.toJSON()).toBeNull();
@@ -164,8 +162,23 @@ describe("Tasks sidebar entry, opt-in", () => {
     expect(tasksEnabled()).toBe(false);
   });
 
-  it("draws the row and counts once the board is on", async () => {
-    host.settings = { ...DEFAULT_TASKS_SETTINGS, enabled: true };
+  it("defaults to a plain shortcut with no task reads or subscriptions while the board is closed", async () => {
+    expect(DEFAULT_SIDEBAR_OVERVIEW).toBe(false);
+    host.settings = { ...STOCK_SETTINGS };
+    const openScreen = vi.fn();
+    await mount(sidebar(openScreen));
+    const row = renderer!.root.findByType("SidebarRow" as never);
+    expect(row.props.label).toBe("Tasks");
+    expect(row.children).toEqual([]);
+    expect(tasksEnabled()).toBe(true);
+    expect(fake.calls).toEqual([]);
+    expect(fake.openSubscriptions()).toBe(0);
+    act(() => row.props.onPress());
+    expect(openScreen).toHaveBeenCalledWith({ screenId: "tasks", params: expect.any(Object) });
+  });
+
+  it("draws the row and subscribes when counts are enabled", async () => {
+    host.settings = { ...STOCK_SETTINGS, sidebar: { count: "all" } };
     await mount(sidebar());
     expect(renderer!.root.findAll((node) => (node.type as unknown) === "SidebarRow")).toHaveLength(1);
     expect(fake.openSubscriptions()).toBeGreaterThan(0);
@@ -181,7 +194,7 @@ describe("Tasks sidebar entry, opt-in", () => {
 
   it("reports the device settings from a row without counts, so the web shortcut loads at startup", async () => {
     const holder = globalThis as Record<string, unknown>;
-    delete holder.__betterPaseoDeviceTasksStorageForTests;
+    delete holder.__onlyTheBoardDeviceTasksStorageForTests;
     holder.__rnMockOS = "web";
     holder.localStorage = { getItem: () => null, setItem() {} };
     onTestFinished(() => { delete holder.__rnMockOS; delete holder.localStorage; });
@@ -194,7 +207,7 @@ describe("Tasks sidebar entry, opt-in", () => {
   });
 
   it("releases its subscriptions when the board is turned off", async () => {
-    host.settings = { ...DEFAULT_TASKS_SETTINGS, enabled: true };
+    host.settings = { ...STOCK_SETTINGS, sidebar: { count: "all" } };
     await mount(sidebar());
     expect(fake.openSubscriptions()).toBeGreaterThan(0);
     host.settings = { ...DEFAULT_TASKS_SETTINGS, enabled: false };
@@ -204,14 +217,7 @@ describe("Tasks sidebar entry, opt-in", () => {
     expect(tasksEnabled()).toBe(false);
   });
 
-  it("defaults sidebar counts to hidden on compact native layouts and keeps them active on web and tablets (#94)", async () => {
-    const holder = globalThis as Record<string, unknown>;
-    let stored: string | null = null;
-    holder.__betterPaseoDeviceTasksStorageForTests = {
-      read: () => stored,
-      write: (next: string) => { stored = next; },
-    };
-    onTestFinished(() => { delete holder.__betterPaseoDeviceTasksStorageForTests; });
+  it("hides host-enabled counts on compact native layouts and keeps them active on web and tablets (#94)", async () => {
     host.settings = { ...DEFAULT_TASKS_SETTINGS, enabled: true, sidebar: { count: "all" } };
     const entry = (layout: { compact: boolean; platform: "ios" | "android" | "web" }) =>
       React.createElement(TasksSidebarEntry, {
@@ -232,22 +238,17 @@ describe("Tasks sidebar entry, opt-in", () => {
     await act(async () => { await deviceTasksStore().update({ sidebarCount: "all" }); });
     expect(fake.openSubscriptions()).toBeGreaterThan(0);
 
-    // Clear local override back to default and check compact web + non-compact native tablet.
-    await act(async () => renderer!.unmount());
-    renderer = undefined;
-    stored = null;
-    delete holder.__betterPaseoDeviceTasksRuntime;
-    await mount(entry({ compact: true, platform: "web" }));
+    // Clear the override before comparing each layout's fallback.
+    await act(async () => deviceTasksStore().update({ sidebarCount: null }));
+    expect(fake.openSubscriptions()).toBe(0);
+    await act(async () => renderer!.update(entry({ compact: true, platform: "web" })));
     expect(fake.openSubscriptions()).toBeGreaterThan(0);
-    await act(async () => renderer!.unmount());
-    renderer = undefined;
-    delete holder.__betterPaseoDeviceTasksRuntime;
-    await mount(entry({ compact: false, platform: "ios" }));
+    await act(async () => renderer!.update(entry({ compact: false, platform: "ios" })));
     expect(fake.openSubscriptions()).toBeGreaterThan(0);
   });
 });
 
-describe("Tasks board screen, opt-in", () => {
+describe("Tasks board screen", () => {
   it("says the board is off, offers the settings, and subscribes to nothing", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "setTimeout"] });
     try {
@@ -296,7 +297,7 @@ describe("Tasks board screen, opt-in", () => {
       for (let tick = 0; tick < 5; tick++) await Promise.resolve();
     });
     expect(textOf(renderer!.root)).toContain("The Tasks board is off");
-    expect(textOf(renderer!.root)).toContain("Tasks board in Better Paseo's settings");
+    expect(textOf(renderer!.root)).toContain("Turn on the board in settings");
     expect(rpc).toHaveBeenCalledTimes(1);
     expect(host.settingsHooks).toBe(0);
     expect(fake.openSubscriptions()).toBe(0);
@@ -366,7 +367,7 @@ describe("Tasks board across a reconnect", () => {
   }
 
   function carriedBoard() {
-    const carry = (globalThis as Record<string, unknown>).__betterPaseoTasksCarry as Map<string, Record<string, unknown>>;
+    const carry = (globalThis as Record<string, unknown>).__onlyTheBoardTasksCarry as Map<string, Record<string, unknown>>;
     return carry.get("host-1")!;
   }
 
@@ -405,7 +406,7 @@ describe("Tasks board across a reconnect", () => {
   });
 });
 
-describe("Tasks registrations, opt-in", () => {
+describe("Tasks registrations", () => {
   it("opens from the shortcut and removes the listener when disabled or unloaded", async () => {
     vi.stubGlobal("__rnMockOS", "web");
     vi.stubGlobal("navigator", { platform: "MacIntel", userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/142.0 Electron/39.0 Safari/537.36" });
@@ -531,20 +532,20 @@ describe("Tasks registrations, opt-in", () => {
   });
 
   it("titles everything in the host's language and re-registers when it changes", async () => {
-    updateEnhancerPreferences({ language: "zh" });
+    resetHostLanguageForTests({ deviceLocales: () => ["zh-CN"] });
     const plugin = client(() => Promise.resolve({ status: "ready", revision: "1", values: { enabled: true } }));
     contributeTasks(plugin.value as never);
     await flush();
-    expect(plugin.value.rpc).not.toHaveBeenCalledWith(titleLanguageRpc, expect.anything());
+    expect(plugin.value.rpc).toHaveBeenCalledTimes(1);
     expect(Object.fromEntries(plugin.active.map((entry) => [entry.kind, typeof entry.title === "function" ? entry.title() : entry.title]))).toEqual({
       screen: "任务",
       sidebar: "任务",
       command: "打开任务",
     });
-    updateEnhancerPreferences({ language: "en" });
+    resetHostLanguageForTests({ deviceLocales: () => ["en"] });
     resolveTasksLanguage();
     await flush();
-    expect(plugin.value.rpc).not.toHaveBeenCalledWith(titleLanguageRpc, expect.anything());
+    expect(plugin.value.rpc).toHaveBeenCalledTimes(1);
     expect(Object.fromEntries(plugin.active.map((entry) => [entry.kind, typeof entry.title === "function" ? entry.title() : entry.title]))).toEqual({
       screen: "Tasks",
       sidebar: "Tasks",
@@ -555,21 +556,22 @@ describe("Tasks registrations, opt-in", () => {
     expect(plugin.removed.filter((entry) => entry.kind === "screen")).toEqual([]);
   });
 
-  it("opens the Tasks half of Better Paseo's settings page, and the board from it", async () => {
-    setSettingsTab("display");
+  it("registers only board contributions and opens settings and the board from each other", async () => {
     const plugin = client(offRecord);
-    const cleanup = contributeTasks(plugin.value as never);
+    const cleanup = contribute(plugin.value as never);
     await flush();
-    expect(plugin.active.filter((entry) => entry.kind === "settings")).toEqual([]);
+    expect(plugin.kinds()).toEqual(["screen", "settings"]);
+    expect(plugin.active).toContainEqual({ kind: "settings", id: "tasks-settings", title: "Board settings" });
     tasksSettingsOpener()!();
-    expect(settingsTab()).toBe("tasks");
-    expect(plugin.value.openSettings).toHaveBeenCalledWith(SETTINGS_SCREEN_ID);
+    expect(plugin.value.openSettings).toHaveBeenCalledWith("tasks-settings");
+    setTasksEnabled(true);
+    expect(plugin.kinds()).toEqual(["command", "screen", "settings", "sidebar"]);
     tasksBoardOpener()!();
     expect(plugin.value.openScreen).toHaveBeenCalledWith({ screenId: "tasks", params: expect.any(Object) });
     cleanup();
     expect(tasksSettingsOpener()).toBeNull();
     expect(tasksBoardOpener()).toBeNull();
-    resetSettingsTab();
+    expect(plugin.active).toEqual([]);
   });
 
   it("relabels when the native host's language arrives from AsyncStorage, with nothing of the board mounted", async () => {
@@ -578,13 +580,16 @@ describe("Tasks registrations, opt-in", () => {
       nativeRead: () => Promise.resolve({ current: JSON.stringify({ language: "zh-CN" }), legacy: null }),
     });
     const plugin = client(() => Promise.resolve({ status: "ready", revision: "1", values: { enabled: true } }));
-    contributeTasks(plugin.value as never);
+    const cleanup = contribute(plugin.value as never);
     await flush();
     await flush();
     expect(Object.fromEntries(plugin.active.map((entry) => [entry.kind, typeof entry.title === "function" ? entry.title() : entry.title]))).toEqual({
       screen: "任务",
       sidebar: "任务",
       command: "打开任务",
+      settings: "看板设置",
     });
+    cleanup();
+    expect(plugin.active).toEqual([]);
   });
 });

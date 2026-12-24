@@ -1,13 +1,13 @@
 import React, { useEffect, type RefObject } from "react";
 import { View, type ViewProps } from "react-native";
 
-const STYLE_ELEMENT_ID = "better-paseo-resize-line";
-const RESIZING_ATTR = "data-bcresizing";
+const STYLE_ELEMENT_ID = "only-the-board-resize-line";
+const RESIZING_ATTR = "data-otbresizing";
 
 /** The drag strip, the 1px track inside it, and the peaked indicator the track clips. */
-export const resizeHandleProps = { dataSet: { bcresize: "" } } as unknown as ViewProps;
-export const resizeTrackProps = { dataSet: { bcresizetrack: "" } } as unknown as ViewProps;
-export const resizeIndicatorProps = { dataSet: { bcresizeindicator: "" } } as unknown as ViewProps;
+export const resizeHandleProps = { dataSet: { otbresize: "" } } as unknown as ViewProps;
+export const resizeTrackProps = { dataSet: { otbresizetrack: "" } } as unknown as ViewProps;
+export const resizeIndicatorProps = { dataSet: { otbresizeindicator: "" } } as unknown as ViewProps;
 
 /** The shared one-pixel line inside a resize hit area. */
 export function ResizeLine({ indicator, inset = false }: { indicator: RefObject<View | null>; inset?: boolean }) {
@@ -33,19 +33,19 @@ function rules(foreground: string): string {
     #00000073 0% 30%, #0009 36%, #000c 42% 47%, #000000e6 48.5%,
     #000 49.5% 50.5%,
     #000000e6 51.5%, #000c 53% 58%, #0009 64%, #00000073 70% 100%)`;
-  const shown = `[data-bcresize]:hover [data-bcresizetrack], [data-bcresize][${RESIZING_ATTR}] [data-bcresizetrack]`;
-  const moving = `[data-bcresize]:hover [data-bcresizeindicator], [data-bcresize][${RESIZING_ATTR}] [data-bcresizeindicator]`;
+  const shown = `[data-otbresize]:hover [data-otbresizetrack], [data-otbresize][${RESIZING_ATTR}] [data-otbresizetrack]`;
+  const moving = `[data-otbresize]:hover [data-otbresizeindicator], [data-otbresize][${RESIZING_ATTR}] [data-otbresizeindicator]`;
   return `
-[data-bcresizepanel] iframe {
+[data-otbresizepanel] iframe {
   pointer-events: none;
 }
-[data-bcresizetrack] {
+[data-otbresizetrack] {
   opacity: 0;
   -webkit-mask-image: ${ends};
   mask-image: ${ends};
   transition: opacity 150ms;
 }
-[data-bcresizeindicator] {
+[data-otbresizeindicator] {
   background: ${ink};
   -webkit-mask-image: ${peak};
   mask-image: ${peak};
@@ -55,7 +55,7 @@ ${shown} {
   transition-duration: 0s;
   transition-delay: 100ms;
 }
-[data-bcresize][${RESIZING_ATTR}] [data-bcresizetrack] {
+[data-otbresize][${RESIZING_ATTR}] [data-otbresizetrack] {
   transition-delay: 0s;
 }
 ${moving} {
@@ -66,7 +66,7 @@ ${moving} {
   from { transform: translate3d(0, 0, 0); }
 }
 @media (prefers-reduced-motion: reduce) {
-  [data-bcresizetrack] { transition: none; }
+  [data-otbresizetrack] { transition: none; }
   ${moving} { animation: none; }
 }
 `;

@@ -268,7 +268,7 @@ describe("host colour sharing across the plugin's copies and races", () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     const a = await copy();
     a.sync.setDeviceStorageForTests(null);
-    const items = new Map<string, string>([["@better-paseo:device-id", "00000000000000000000beef"]]);
+    const items = new Map<string, string>([["@only-the-board:device-id", "00000000000000000000beef"]]);
     let readFails = true;
     let writeFails = false;
     vi.stubGlobal("localStorage", {
@@ -283,7 +283,7 @@ describe("host colour sharing across the plugin's copies and races", () => {
     });
     await expect(a.sync.deviceId()).rejects.toThrow();
     // The stored id is kept, not replaced by a fresh one.
-    expect(items.get("@better-paseo:device-id")).toBe("00000000000000000000beef");
+    expect(items.get("@only-the-board:device-id")).toBe("00000000000000000000beef");
     readFails = false;
     await expect(a.sync.deviceId()).resolves.toBe("00000000000000000000beef");
     a.sync.resetDeviceIdForTests();
@@ -293,7 +293,7 @@ describe("host colour sharing across the plugin's copies and races", () => {
     await expect(a.sync.deviceId()).rejects.toThrow();
     writeFails = false;
     const id = await a.sync.deviceId();
-    expect(items.get("@better-paseo:device-id")).toBe(id);
+    expect(items.get("@only-the-board:device-id")).toBe(id);
   });
 
   it("keeps a colour only one host holds, whichever host answers last", async () => {
@@ -434,7 +434,7 @@ describe("host colour sharing across the plugin's copies and races", () => {
     const second = a.sync.deviceId();
     const [one, two] = await Promise.all([first, second]);
     expect(one).toBe(two);
-    expect(items.get("@better-paseo:device-id")).toBe(one);
+    expect(items.get("@only-the-board:device-id")).toBe(one);
     expect(request).toHaveBeenCalled();
   });
 
@@ -599,7 +599,7 @@ describe("host colour sharing across the plugin's copies and races", () => {
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
     const a = await copy();
     a.sync.setDeviceStorageForTests(null);
-    const items = new Map<string, string>([["@better-paseo:device-id", "name@example.com"]]);
+    const items = new Map<string, string>([["@only-the-board:device-id", "name@example.com"]]);
     vi.stubGlobal("localStorage", { getItem: (key: string) => items.get(key) ?? null, setItem: (key: string, value: string) => void items.set(key, value) });
     const id = await a.sync.deviceId();
     expect(id).toMatch(/^[0-9a-f]{24}$/);
@@ -635,7 +635,7 @@ describe("host colour sharing across the plugin's copies and races", () => {
     // Another window of this device sets blue: it keeps its record in the storage they share.
     // (It had seen stamps this window has not: its version is well above this window's.)
     const blue = { version: red.version + 7, entries: [{ serverId: "studio", color: "blue", icon: null, colorAt: red.version + 7, iconAt: red.entries[0]!.iconAt }] };
-    deviceStorage.set("@better-paseo:host-appearance-record", JSON.stringify(blue));
+    deviceStorage.set("@only-the-board:host-appearance-record", JSON.stringify(blue));
     stored = list(entry("studio", { color: "blue", badgeDisplay: "name" }));
     await a.act(async () => {
       await vi.advanceTimersByTimeAsync(10_000);
@@ -655,7 +655,7 @@ describe("host colour sharing across the plugin's copies and races", () => {
     const hide = await a.showBoard();
     expect(host.published).toEqual([[{ serverId: "studio", color: "red", icon: null }]]);
     // The next read of this device's record waits: meanwhile another window clears red and keeps its record.
-    const RECORD = "@better-paseo:host-appearance-record";
+    const RECORD = "@only-the-board:host-appearance-record";
     let release!: () => void;
     let holding = true;
     a.sync.setDeviceStorageForTests({
@@ -874,7 +874,7 @@ describe("host colour sharing across the plugin's copies and races", () => {
     const hide = await a.showBoard();
     expect(hostA.published).toEqual([]);
     // The next read of this device's record waits; meanwhile host B answers, and the user sets red.
-    const RECORD = "@better-paseo:host-appearance-record";
+    const RECORD = "@only-the-board:host-appearance-record";
     let release!: () => void;
     let holding = true;
     a.sync.setDeviceStorageForTests({
@@ -964,7 +964,7 @@ describe("host colour sharing across the plugin's copies and races", () => {
     vi.useFakeTimers();
     const a = await copy();
     a.badges.setRegistryReaderForTests(() => list(entry("studio", { color: "red", badgeDisplay: "name" })));
-    deviceStorage.set("@better-paseo:host-appearance-record", JSON.stringify({ version: 5, entries: [{ serverId: "studio", color: "red", icon: null, colorAt: 5, iconAt: 5 }] }));
+    deviceStorage.set("@only-the-board:host-appearance-record", JSON.stringify({ version: 5, entries: [{ serverId: "studio", color: "red", icon: null, colorAt: 5, iconAt: 5 }] }));
     const host = fakeHost([{ device: DEVICE, serverId: "studio", color: "red", icon: null, at: 5 }]);
     a.sync.startHostAppearanceSync(host.client, { device: async () => DEVICE });
     const hide = await a.showBoard();
@@ -1036,7 +1036,7 @@ describe("host colour sharing across the plugin's copies and races", () => {
 
   it("keeps the highest stamp seen for every window, and stamps above what another window saw", async () => {
     vi.useFakeTimers();
-    const SEEN = "@better-paseo:host-appearance-seen";
+    const SEEN = "@only-the-board:host-appearance-seen";
     const a = await copy();
     let stored = list(entry("studio", { color: "none", badgeDisplay: "name" }));
     a.badges.setRegistryReaderForTests(() => stored);
@@ -1084,7 +1084,7 @@ describe("host colour sharing across the plugin's copies and races", () => {
     vi.useFakeTimers();
     const a = await copy();
     a.badges.setRegistryReaderForTests(() => list(entry("studio", { color: "red", badgeDisplay: "name" }), entry("mbp", { color: "none", badgeDisplay: "name" })));
-    deviceStorage.set("@better-paseo:host-appearance-record", JSON.stringify({ version: 1e20, entries: [{ serverId: "studio", color: "blue", icon: null, colorAt: 1e20, iconAt: 1e20 }] }));
+    deviceStorage.set("@only-the-board:host-appearance-record", JSON.stringify({ version: 1e20, entries: [{ serverId: "studio", color: "blue", icon: null, colorAt: 1e20, iconAt: 1e20 }] }));
     const host = fakeHost([{ device: DESK, serverId: "mbp", color: "teal", icon: null, at: 1e20 }]);
     a.sync.startHostAppearanceSync(host.client, { device: async () => DEVICE });
     const hide = await a.showBoard();
@@ -1095,7 +1095,7 @@ describe("host colour sharing across the plugin's copies and races", () => {
 
   it("keeps counting within what a host takes, after a record at the bound from a host or in storage", async () => {
     vi.useFakeTimers();
-    const SEEN = "@better-paseo:host-appearance-seen";
+    const SEEN = "@only-the-board:host-appearance-seen";
     const a = await copy();
     let stored = list(entry("studio", { color: "red", badgeDisplay: "name" }));
     a.badges.setRegistryReaderForTests(() => stored);
@@ -1143,7 +1143,7 @@ describe("host colour sharing across the plugin's copies and races", () => {
       { device: DESK, serverId: "studio", color: "blue", icon: null, at: 10 },
     ]);
     hostB.hold(hostAppearancesRpc.name);
-    const RECORD = "@better-paseo:host-appearance-record";
+    const RECORD = "@only-the-board:host-appearance-record";
     let release!: () => void;
     let holding = true;
     a.sync.setDeviceStorageForTests({
@@ -1172,11 +1172,11 @@ describe("host colour sharing across the plugin's copies and races", () => {
 
   it("keeps for every window a stamp first seen in a host's answer to a send", async () => {
     vi.useFakeTimers();
-    const SEEN = "@better-paseo:host-appearance-seen";
+    const SEEN = "@only-the-board:host-appearance-seen";
     const a = await copy();
     a.badges.setRegistryReaderForTests(() => list(entry("studio", { color: "red", badgeDisplay: "name" })));
     const host = fakeHost();
-    const RECORD = "@better-paseo:host-appearance-record";
+    const RECORD = "@only-the-board:host-appearance-record";
     // The first read of the record waits for the test; a second pass's until the end, so only the send can keep the stamp.
     let release!: () => void;
     let releaseLater: (() => void) | null = null;

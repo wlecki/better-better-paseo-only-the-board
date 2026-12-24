@@ -433,9 +433,9 @@ describe("Codex thread reader", () => {
     await facts.settle(1_000);
     const lines = log.mock.calls.map((call) => call.join(" "));
     expect(lines).toEqual(expect.arrayContaining([
-      "[better-paseo] codex subagent facts: could not read thread raw: could not resolve the Codex launch",
-      "[better-paseo] codex subagent facts: could not read thread exits: Codex app-server exited (1)",
-      "[better-paseo] codex subagent facts: could not read thread orphan: could not read the parent agent",
+      "[only-the-board] codex subagent facts: could not read thread raw: could not resolve the Codex launch",
+      "[only-the-board] codex subagent facts: could not read thread exits: Codex app-server exited (1)",
+      "[only-the-board] codex subagent facts: could not read thread orphan: could not read the parent agent",
     ]));
     expect(lines.join("\n")).not.toContain(SECRET);
     // The env reached the launch, never the log.

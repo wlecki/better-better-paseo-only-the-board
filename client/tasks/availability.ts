@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import type { PaseoApi } from "@getpaseo/client";
-import { usePaseo } from "@getpaseo/plugin/client";
-import { useRpc } from "../debug/use-rpc";
+import { useRpc, usePaseo } from "@getpaseo/plugin/client";
 import { tasksAvailabilityRpc, unavailableTask, type TaskAvailability, type TaskIssue, type TaskOperation } from "../../shared/task-availability";
 import type { TasksHandle } from "./data";
 import { LANE_ORDER, type TaskCard } from "./model";
@@ -102,7 +101,7 @@ export function useTaskAvailability(tasks: TasksHandle, visible: boolean, hostId
   const polling = useRef<{ update(key: string): void } | null>(null);
   const cards = new Map(tasks.byId);
   for (const lane of LANE_ORDER) for (const card of tasks.lanes[lane].cards) cards.set(card.id, card);
-  const key = JSON.stringify([...cards.values()].map((card) => [card.id, card.location.cwd, card.location.workspaceId, card.provider, card.model, card.archived]));
+  const key = JSON.stringify([...cards.values()].map((card) => [card.id, card.location.cwd, card.location.workspaceId, card.provider, card.archived]));
   const apply = useCallback((entries: Array<{ agentId: string; availability: TaskAvailability }>, success = true) => store.apply(hostId, entries, success), [store, hostId]);
   useEffect(() => {
     if (!visible) return;

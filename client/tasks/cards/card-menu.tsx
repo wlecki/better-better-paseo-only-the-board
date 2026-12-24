@@ -1,4 +1,4 @@
-import { pluginRoot } from "../../components/focus-ring";
+import { pluginRoot } from "../../components/text-selection";
 import { SHEET_SURFACE_INSET, SHEET_SURFACE_PADDING } from "../../ui/tokens/sheet";
 import React, { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
@@ -7,7 +7,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { MENU, type MenuItem, type MenuSection } from "../../ui/menu/cascade-menu";
 import { MENU_FOCUS, menuKeyReducer, selectableItems } from "../../ui/menu/menu-model";
 import { TaskText as Text, TasksTypography, HOST_FONT as F, HOST_LINE, useTasksFontScale, taskControlHeight } from "../typography";
-import { getEnhancerPreferences } from "../../preferences";
+import { resolveTasksLanguage } from "../i18n";
 import { copiedToast, toolbarLabel } from "../../i18n/toolbar-strings";
 import { COPY_FAILED_MESSAGE } from "../../ui/copy-controller";
 import { canFocusHost, remoteCard, type TaskCard } from "../model";
@@ -26,9 +26,6 @@ export interface CardMenuActions {
   open?(): void;
   focusHost?(): void;
   rename?(): void;
-  autoTitle?(): void;
-  autoTitlePending?: boolean;
-  autoTitleLeading?: ReactNode;
   /** A subtask's card: its parent task's tab, unless the parent is archived. */
   openParent?(): void;
   /** A subtask's card: scrolls the board to its parent's card, as the parent link does. */
@@ -63,9 +60,8 @@ export interface CardMenuActions {
  * is a write the task cannot take, and so is an empty group.
  */
 export function cardMenuSections(card: TaskCard, strings: ReturnType<typeof cardStrings>, given: CardMenuActions): MenuSection[] {
-  // Another host's task on the all-hosts board: renames, titles and marks
-  // go through this plugin's server, which only knows its own host.
-  const actions = remoteCard(card) ? { ...given, rename: undefined, autoTitle: undefined, read: undefined, unread: undefined, stop: undefined } : given;
+  // The local server can only rename, mark or stop tasks on its own host.
+  const actions = remoteCard(card) ? { ...given, rename: undefined, read: undefined, unread: undefined, stop: undefined } : given;
   const location = card.location;
   const copies: [key: string, label: string, toast: string, icon: string, shortcut: string, text: string | null][] = [
     // A provider subagent's id is its tool call's, not a session's.
@@ -98,7 +94,6 @@ export function cardMenuSections(card: TaskCard, strings: ReturnType<typeof card
           ? [{ key: "focus-host", label: strings.focusHost, detail: card.host.label, icon: "LocateFixed", onSelect: actions.focusHost }]
           : []),
         ...(!card.subagent && actions.rename ? [{ key: "rename", label: strings.renameTitle, icon: "Pencil", shortcut: "R", keepOpen: true, onSelect: actions.rename }] : []),
-        ...(!card.subagent && actions.autoTitle ? [{ key: "auto-title", label: actions.autoTitlePending ? strings.autoTitlePending : strings.autoTitle, icon: "Sparkles", shortcut: "T", leading: actions.autoTitleLeading, disabled: actions.autoTitlePending, onSelect: actions.autoTitle }] : []),
         ...(actions.openParent ? [{ key: "open-parent", label: strings.openParent, icon: "CornerLeftUp", shortcut: "O", onSelect: actions.openParent }] : []),
         ...(actions.revealParent ? [{ key: "reveal-parent", label: strings.revealParentCard, icon: "LocateFixed", shortcut: "B", onSelect: actions.revealParent }] : []),
       ],
@@ -150,7 +145,7 @@ export function cardMenuSections(card: TaskCard, strings: ReturnType<typeof card
   ];
   // A write the task cannot take is left out, as a copy without a value is, never shown greyed; the
   // backend refuses it anyway. That includes the first check ("checking"): the row appears once it passes.
-  const operations: Record<string, TaskOperation> = { rename: "rename", "auto-title": "autoTitle", unarchive: "unarchive", archive: "archive", read: "read" };
+  const operations: Record<string, TaskOperation> = { rename: "rename", unarchive: "unarchive", archive: "archive", read: "read" };
   return sections
     .map((section) => ({ ...section, items: section.items.filter((item) => {
       const operation = operations[item.key];
@@ -162,15 +157,14 @@ export function cardMenuSections(card: TaskCard, strings: ReturnType<typeof card
 /**
  * Copy from a menu that closes as the row is chosen: straight through the
  * SDK, so the toast still comes after the menu has gone (`useCopy` drops a
- * copy whose owner unmounted). The toast speaks the settings page's
- * language, as every other copy does.
+ * copy whose owner unmounted). The toast uses the board language.
  */
 export function useMenuCopy(): (text: string, label: string) => void {
   const toast = useToast();
   const latest = useRef(toast);
   latest.current = toast;
   return useRef((text: string, label: string) => {
-    const language = getEnhancerPreferences().language;
+    const language = resolveTasksLanguage();
     copyText(text).then(
       () => latest.current.show(copiedToast(label, language)),
       () => latest.current.error(toolbarLabel(COPY_FAILED_MESSAGE, language)),
@@ -216,10 +210,9 @@ export function CardContextMenu(props: {
   if (shortcut && shortcut.kind === "none") return null;
   if (shortcut && shortcut.kind === "select" && !editing) return null;
   if (editing) {
+    const issue = taskOperationIssue(props.card, "rename");
     return <TaskRenameDialog agentId={props.card.id} title={props.card.title} strings={props.strings} theme={props.theme} onClose={props.onClose}
-      blockedReason={taskOperationIssue(props.card, "rename") ? taskIssueText(taskOperationIssue(props.card, "rename")!, props.strings === cardStrings("en") ? "en" : "zh") : undefined}
-      autoTitleBlockedReason={taskOperationIssue(props.card, "autoTitle") ? taskIssueText(taskOperationIssue(props.card, "autoTitle")!, props.strings === cardStrings("en") ? "en" : "zh") : undefined}
-      canAutoTitle={Boolean(props.actions.autoTitle)} autoTitlePending={props.actions.autoTitlePending} />;
+      blockedReason={issue ? taskIssueText(issue, props.strings === cardStrings("en") ? "en" : "zh") : undefined} />;
   }
   if (point) {
     return <PointMenu point={point} sections={sections} theme={props.theme} width={CARD_MENU_WIDTH} submenuWidth={SUBMENU_WIDTH} initialKey={shortcut?.kind === "submenu" ? props.shortcut : undefined}

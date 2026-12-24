@@ -16,20 +16,12 @@ vi.hoisted(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 });
 
-vi.mock("react-native", async () => import("./helpers/rn-mock"));
-const folder = vi.hoisted(() => ({
-  touch: false,
-  reveal: vi.fn<(_input: { cwd: string; path: string }) => Promise<{ revealed: string | null; error: string | null }>>(),
-  error: vi.fn(),
-}));
 vi.mock("@getpaseo/plugin/client", async (original) => ({
   ...await original<object>(),
-  useRpc: () => folder.reveal,
+  useWorkspaceLayout: (_id: string, select: (layout: { tabs: never[] }) => boolean) => select({ tabs: [] }),
 }));
-vi.mock("../../client/ui/use-input-capabilities", async (original) => ({
-  ...await original<object>(),
-  useInputCapabilities: () => ({ hover: !folder.touch, touch: folder.touch, compact: false, native: false }),
-}));
+
+vi.mock("react-native", async () => import("./helpers/rn-mock"));
 
 /** The DOM hover bindings the cards make, by the bound element's testID or label. */
 const hovers = vi.hoisted(() => new Map<string, { enter(): void; leave(): void }>());
@@ -78,7 +70,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
     copyText: async (text: string) => {
       copies.push(text);
     },
-    useToast: () => ({ show() {}, error: folder.error }),
+    useToast: () => ({ show() {}, error() {} }),
   };
 });
 
@@ -489,12 +481,12 @@ describe("TaskCardView on web", () => {
     );
     const directory = renderer.root.find((node) => typeof node.type === "string" && node.props.testID === "detail-cwd");
     await act(async () => hovers.get("detail-cwd")!.enter());
-    expect(directory.findAll((node) => typeof node.type === "string" && node.props.accessibilityLabel === "打开文件夹")).toHaveLength(touch ? 0 : 1);
+    expect(directory.findAll((node) => typeof node.type === "string" && node.props.accessibilityLabel === "复制路径")).toHaveLength(touch ? 0 : 1);
     expect(nestedButtons(renderer.root)).toEqual([]);
     await act(async () => renderer.unmount());
   });
 
-  it("keeps directory actions while the pointer crosses the row and enters either button", async () => {
+  it("keeps the copy action visible when the pointer moves from the directory row to the button", async () => {
     const renderer = await render(React.createElement(TaskDetailCards, {
       card: sampleCards(NOW).find((card) => card.id === "sample-running")!,
       theme: THEME, now: NOW, language: "zh", strings: BOARD_STRINGS.zh.sidebar,
@@ -508,18 +500,16 @@ describe("TaskCardView on web", () => {
     expect(row.props.onHoverIn).toBeUndefined();
     expect(row.props.onHoverOut).toBeUndefined();
     await act(async () => hovers.get("detail-cwd")!.enter());
-    expect(labels()).toEqual(["打开文件夹", "复制路径"]);
+    expect(labels()).toEqual(["复制路径"]);
     const background = row.props.style.backgroundColor;
     expect(background).not.toBe("transparent");
-    for (const label of ["打开文件夹", "复制路径"]) {
-      await act(async () => {
-        actions().find((node) => node.props.accessibilityLabel === label)!.props.onHoverIn();
-        // RNW tries to end the ancestor's synthetic hover on entering an inner Pressable.
-        row.props.onHoverOut?.();
-      });
-      expect(labels()).toEqual(["打开文件夹", "复制路径"]);
-      expect(row.props.style.backgroundColor).toBe(background);
-    }
+    await act(async () => {
+      actions()[0]!.props.onHoverIn();
+      // RNW can end the row's synthetic hover when the pointer enters a child.
+      row.props.onHoverOut?.();
+    });
+    expect(labels()).toEqual(["复制路径"]);
+    expect(row.props.style.backgroundColor).toBe(background);
     // Only leaving the row hides its actions and hover fill.
     await act(async () => hovers.get("detail-cwd")!.leave());
     expect(labels()).toEqual([]);
@@ -528,49 +518,22 @@ describe("TaskCardView on web", () => {
     expect(hovers.has("detail-cwd")).toBe(false);
   });
 
-  it("hides folder opening in a touch browser even in a wide desktop layout", async () => {
-    folder.touch = true;
-    const card = sampleCards(NOW).find((card) => card.id === "sample-running")!;
-    const renderer = await render(React.createElement(TaskDetailCards, {
-      card, theme: THEME, now: NOW, language: "zh", strings: BOARD_STRINGS.zh.sidebar,
-    }));
-    try {
-      const row = renderer.root.find((node) => typeof node.type === "string" && node.props.testID === "detail-cwd");
-      await act(async () => hovers.get("detail-cwd")!.enter());
-      expect(row.findAll((node) => typeof node.type === "string" && node.props.accessibilityLabel === "打开文件夹")).toHaveLength(0);
-      const before = copies.length;
-      await act(async () => row.props.onPress());
-      expect(copies.slice(before)).toEqual([card.location.cwd]);
-    } finally {
-      folder.touch = false;
-      await act(async () => renderer.unmount());
-    }
-  });
-
-  it.each(["zh", "en"] as const)("opens the desktop folder and reports failures in %s", async (language) => {
+  it.each(["zh", "en"] as const)("copies the working directory from the row and its copy button in %s", async (language) => {
     const card = sampleCards(NOW).find((card) => card.id === "sample-running")!;
     const renderer = await render(React.createElement(TaskDetailCards, {
       card, theme: THEME, now: NOW, language, strings: BOARD_STRINGS[language].sidebar,
     }));
-    folder.reveal.mockReset();
-    folder.error.mockClear();
-    folder.reveal.mockResolvedValueOnce({ revealed: card.location.cwd, error: null });
-    await act(async () => hovers.get("detail-cwd")!.enter());
-    const label = language === "zh" ? "打开文件夹" : "Open folder";
-    const button = renderer.root.find((node) => typeof node.type === "string" && node.props.accessibilityLabel === label);
-    const stopPropagation = vi.fn();
+    const row = renderer.root.find((node) => typeof node.type === "string" && node.props.testID === "detail-cwd");
     const before = copies.length;
+    await act(async () => row.props.onPress());
+    expect(copies.slice(before)).toEqual([card.location.cwd]);
+    await act(async () => hovers.get("detail-cwd")!.enter());
+    const label = language === "zh" ? "复制路径" : "Copy path";
+    const button = row.find((node) => typeof node.type === "string" && node.props.accessibilityLabel === label);
+    const stopPropagation = vi.fn();
     await act(async () => button.props.onPress({ stopPropagation }));
     expect(stopPropagation).toHaveBeenCalledOnce();
-    expect(folder.reveal).toHaveBeenCalledExactlyOnceWith({ cwd: card.location.cwd, path: card.location.cwd });
-    expect(copies.length).toBe(before);
-    expect(folder.error).not.toHaveBeenCalled();
-    folder.reveal.mockResolvedValueOnce({ revealed: null, error: "Directory missing" });
-    await act(async () => button.props.onPress({ stopPropagation }));
-    expect(folder.error).toHaveBeenLastCalledWith(language === "zh" ? "打开文件夹失败：Directory missing" : "Could not open folder: Directory missing");
-    folder.reveal.mockRejectedValueOnce(new Error("Host disconnected"));
-    await act(async () => button.props.onPress({ stopPropagation }));
-    expect(folder.error).toHaveBeenLastCalledWith(language === "zh" ? "打开文件夹失败：Host disconnected" : "Could not open folder: Host disconnected");
+    expect(copies.slice(before)).toEqual([card.location.cwd, card.location.cwd]);
     await act(async () => renderer.unmount());
   });
 
@@ -1056,7 +1019,7 @@ describe("TaskCardView right-click menu", () => {
     const actions: CardMenuActions = {
       copy: vi.fn(), children: state === "running" ? 2 : 0,
       open: state !== "archived" ? vi.fn() : undefined,
-      rename: vi.fn(), autoTitle: vi.fn(), autoTitlePending: true,
+      rename: vi.fn(),
       stop: state === "running" ? vi.fn() : undefined,
       read: state === "done" ? vi.fn() : undefined,
       archive: state === "done" ? vi.fn() : undefined,
@@ -1088,7 +1051,6 @@ describe("TaskCardView right-click menu", () => {
     verify(sections);
     expect(actions.copy).toHaveBeenCalledWith("sample-running", "Copy session ID");
     expect(actions.rename).toHaveBeenCalledOnce();
-    expect(actions.autoTitle).not.toHaveBeenCalled();
     if (actions.stop) {
       expect(actions.stop).toHaveBeenCalledWith(false);
       expect(actions.stop).toHaveBeenCalledWith(true);
@@ -1522,7 +1484,7 @@ describe("TaskCardView hover hints", () => {
       expect(titleHint.props.pointerEvents).toBe("auto");
       const titleScroll = root.find((node) => typeof node.type === "string" && node.props.testID === "task-card-hint-scroll");
       expect(titleScroll.props.showsVerticalScrollIndicator).toBe(true);
-      expect(titleScroll.props.dataSet).toEqual({ bcdetails: "visible" });
+      expect(titleScroll.props.dataSet).toEqual({ otbdetails: "visible" });
       expect((titleScroll.props.style as { maxHeight?: number }).maxHeight).toBeLessThanOrEqual(280);
       expect(await show("timer", { left: 180, top: 230, width: 60, height: 18 })).toBe("本轮已运行：12m 30s");
       expect(root.findAll((node) => typeof node.type === "string" && node.props.testID === "task-card-hint-scroll")).toHaveLength(0);

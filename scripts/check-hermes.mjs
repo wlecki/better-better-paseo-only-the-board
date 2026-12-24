@@ -1,28 +1,9 @@
 #!/usr/bin/env node
-// Hermes gate for the plugin client bundle.
-//
-//   npm run check:hermes [-- --entry index.client.tsx] [--no-run] [--keep]
-//
-// Paseo's daemon bundles `index.client.tsx` with esbuild and the native app
-// evaluates the result directly — no Metro, no Babel — so anything Hermes
-// cannot compile (any `class`, the regex `v` flag, ...) breaks the plugin on
-// iOS and Android while web keeps working. This script:
-//
-// 1. bundles the entry with the host's client options (Paseo
-//    `packages/server/src/server/plugins/compiler.ts`, `compileTarget` and
-//    `wrapCommonJsBundle` / `makeHermesInteropEager`);
-// 2. compiles it with the Hermes V1 `hermesc` of this repo's `react-native`
-//    devDependency (Paseo 0.13) and with React Native 0.81.5's legacy one
-//    (Paseo 0.12), and fails with every error mapped back to its source file
-//    and line;
-// 3. unless `--no-run`, evaluates the bundle in the legacy `hermes` VM,
-//    the way `packages/app/src/plugins/evaluate.ts` does, with stub modules,
-//    calls `contribute`, and checks the host's registration rules (timeline
-//    renderers must be plain functions).
+// Compile the source or the split install build with React Native's Hermes compiler.
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -33,12 +14,11 @@ const option = (name, fallback) => {
   return index >= 0 ? args[index + 1] : fallback;
 };
 let entry = path.resolve(root, option("entry", "index.client.tsx"));
-const run = !args.includes("--no-run");
 const keep = args.includes("--keep");
 // `--built`: what an install compiles instead (`scripts/build-client.mjs`):
 // the minified bundle inside a generated `index.client.ts`, and the Tasks
 // chunk the plugin server sends. Both run through `new Function`, so hermesc
-// compiles each on its own and the VM evaluates the chunk too.
+// compiles each on its own.
 const installBuild = args.includes("--built") ? await import("./build-client.mjs").then((m) => m.buildClient({ root }).then((b) => ({ ...b, entry: m.clientEntry(b.main) }))) : null;
 if (installBuild) {
   const builtDir = mkdtempSync(path.join(tmpdir(), "bc-built-"));
@@ -73,33 +53,7 @@ function currentHermesc() {
   }
 }
 
-// Paseo 0.12, still supported (`requirements.paseo`), runs React Native
-// 0.81.5's legacy Hermes, whose package ships both hermesc and the `hermes`
-// VM. Fetched once with `npm pack` and kept outside the repo.
-const LEGACY_REACT_NATIVE = "0.81.5";
-function legacyHermesDir() {
-  const cache = path.join(homedir(), ".cache", "better-paseo", `hermes-rn-${LEGACY_REACT_NATIVE}`, PLATFORM_DIR);
-  if (existsSync(path.join(cache, `hermes${EXE}`))) return cache;
-  const work = mkdtempSync(path.join(tmpdir(), "bc-hermes-legacy-"));
-  try {
-    const packed = spawnSync("npm", ["pack", `react-native@${LEGACY_REACT_NATIVE}`, "--silent", "--pack-destination", work], { encoding: "utf8", shell: process.platform === "win32" });
-    const tarball = packed.status === 0 ? path.join(work, packed.stdout.trim().split("\n").pop()) : null;
-    if (!tarball || !existsSync(tarball)) return null;
-    const inner = `package/sdks/hermesc/${PLATFORM_DIR}`;
-    if (spawnSync("tar", ["-xzf", tarball, "-C", work, inner]).status !== 0) return null;
-    mkdirSync(path.dirname(cache), { recursive: true });
-    rmSync(cache, { recursive: true, force: true });
-    cpSync(path.join(work, inner), cache, { recursive: true });
-    return cache;
-  } finally {
-    rmSync(work, { recursive: true, force: true });
-  }
-}
-
-const legacyDir = legacyHermesDir();
 const compilers = [{ label: "Hermes V1", hermesc: currentHermesc() }];
-if (legacyDir) compilers.push({ label: `legacy Hermes (RN ${LEGACY_REACT_NATIVE})`, hermesc: path.join(legacyDir, `hermesc${EXE}`) });
-else console.log(`check:hermes: could not fetch react-native@${LEGACY_REACT_NATIVE}; legacy Hermes compile and the VM run are skipped`);
 for (const { hermesc } of compilers) {
   if (!existsSync(hermesc)) {
     console.error(`check:hermes: no hermesc for ${process.platform} at ${hermesc}`);
@@ -225,7 +179,7 @@ if (nonAscii.length > 0) {
   process.exit(1);
 }
 
-/** A path under the repo relative to it; the legacy cache in full. */
+/** A path under the repo relative to it; other paths in full. */
 const shown = (file) => (path.relative(root, file).startsWith("..") ? file : path.relative(root, file));
 for (const [index, { label, hermesc }] of compilers.entries()) {
   const compiled = spawnSync(hermesc, ["-emit-binary", "-out", path.join(dir, `client-${index}.hbc`), bundlePath], {
@@ -268,177 +222,4 @@ for (const [index, { label, hermesc }] of compilers.entries()) {
   }
 }
 
-// --- 3. Evaluate in the Hermes VM (smoke) ------------------------------------
-
-if (!run) {
-  if (!keep) rmSync(dir, { recursive: true, force: true });
-  process.exit(0);
-}
-// The only VM there is: legacy Hermes, as Paseo 0.12 runs it.
-const hermes = legacyDir ? path.join(legacyDir, `hermes${EXE}`) : null;
-if (!hermes || !existsSync(hermes)) {
-  console.log(`check:hermes: run skipped, no hermes VM${hermes ? ` at ${hermes}` : ""}`);
-  if (!keep) rmSync(dir, { recursive: true, force: true });
-  process.exit(0);
-}
-
-// The names the host's react module exports, as the installed react reports them.
-const reactKeys = Object.keys(createRequire(path.join(root, "package.json"))("react")).sort();
-
-// Stub modules: a callable proxy answers any property read or call, so
-// module-level code (StyleSheet.create, z.object, ...) runs; the few values
-// whose shape matters (Platform.OS, React.memo) are spelled out.
-const harness = `
-var problems = [];
-function makeStub(name) {
-  var target = function () {};
-  return new Proxy(target, {
-    get: function (t, key) {
-      if (key === "then") return undefined;
-      if (key === Symbol.toPrimitive) return function () { return "[stub " + name + "]"; };
-      if (key === "OS") return "ios";
-      if (!(key in t)) t[key] = makeStub(name + "." + String(key));
-      return t[key];
-    },
-    apply: function () { return makeStub(name + "()"); },
-    construct: function () { return makeStub("new " + name); },
-  });
-}
-var React = makeStub("react");
-// The real module's own keys, read once so the proxy reports them: esbuild's
-// interop copies a required module's own properties when it is first
-// required (eagerly, with the Hermes interop change), and a stub that had
-// not been read yet would miss \`createContext\` and the like.
-for (var r = 0; r < REACT_KEYS.length; r++) void React[REACT_KEYS[r]];
-// Element types React builds as objects, not functions: the host rejects
-// these as timeline renderers, so they must not look callable here.
-React.memo = function (type) { return { $$typeof: "react.memo", type: type }; };
-React.forwardRef = function (render) { return { $$typeof: "react.forward_ref", render: render }; };
-React.lazy = function (load) { return { $$typeof: "react.lazy", load: load }; };
-var RN = makeStub("react-native");
-// The host injects these modules as plain objects, so a missing export reads
-// as undefined (not as a stub). \`client/ui\` has the exact keys of Paseo 0.14's
-// (packages/app/src/plugins/react-native/ui.ts), the oldest host the manifest
-// accepts. The old \`client/react-native\` entry is \`client/ui\` plus
-// \`useRevealedText\` (Paseo 0.13 to 0.16), and with SHAPE "sticky" the hook the
-// bc/sticky host adds (H2b). SHAPE "no-legacy" is a host past 2027-04-20 that
-// no longer has the old entry. The plugin must load under all three.
-var UI_KEYS = [
-  "SettingsSection", "SettingsCard", "SettingsRow", "SettingsSwitch", "SettingsSelect", "SettingsInput", "SettingsAction",
-  "ExternalLink", "SidebarRow", "SidebarSeparator", "DocumentFrame", "Loading", "SettingsGroup",
-  "Icon", "Modal", "ScrollView", "FlatList", "TextInput", "copyText", "useToast", "StreamedText", "Markdown",
-];
-function pluginUi() {
-  var runtime = {};
-  for (var k = 0; k < UI_KEYS.length; k++) runtime[UI_KEYS[k]] = makeStub("plugin/client/ui." + UI_KEYS[k]);
-  return runtime;
-}
-function pluginReactNative(ui, shape) {
-  var runtime = {};
-  for (var key in ui) runtime[key] = ui[key];
-  runtime.useRevealedText = makeStub("plugin/client/react-native.useRevealedText");
-  if (shape === "sticky") runtime.useTimelineStickyHeader = function () { return null; };
-  return runtime;
-}
-var ui = pluginUi();
-var modules = {
-  react: React,
-  "react/jsx-runtime": makeStub("react/jsx-runtime"),
-  "react-native": RN,
-  zod: makeStub("zod"),
-  "@tanstack/react-query": makeStub("react-query"),
-  "@getpaseo/plugin": makeStub("plugin"),
-  "@getpaseo/plugin/client": makeStub("plugin/client"),
-  "@getpaseo/plugin/client/ui": ui,
-};
-if (SHAPE !== "no-legacy") modules["@getpaseo/plugin/client/react-native"] = pluginReactNative(ui, SHAPE);
-function runtimeRequire(name) {
-  if (name in modules) return modules[name];
-  throw new Error('Module "' + name + '" is not available in plugin client code');
-}
-var counts = { transformers: 0, renderers: 0, settings: 0 };
-function isComponentType(value) {
-  return typeof value === "function" || (typeof value === "object" && value !== null && "$$typeof" in value);
-}
-var client = new Proxy({
-  addTimelineTransformer: function (c) { counts.transformers++; return function () {}; },
-  addTimelineRenderer: function (c) {
-    counts.renderers++;
-    // evaluate.ts: a timeline renderer must be a plain function.
-    if (typeof c.Component !== "function") problems.push("Timeline renderer " + c.kind + "/" + c.version + " is not a component (must be a plain function)");
-    return function () {};
-  },
-  addSettingsScreen: function (c) {
-    counts.settings++;
-    if (!isComponentType(c.Component)) problems.push("Screen " + c.id + " is not a component");
-    return function () {};
-  },
-  // The host's PaseoApi (paseo >=0.14): contribute() watches settings pushes.
-  paseo: {
-    observeEvents: function () {
-      return {
-        subscribe: function () { return function () {}; },
-        release: function () { return Promise.resolve(); },
-      };
-    },
-  },
-}, {
-  get: function (t, key) {
-    if (key in t) return t[key];
-    return function () { return function () {}; };
-  },
-});
-var stage = "eval";
-try {
-  var factory = globalThis.eval(SOURCE);
-  if (typeof factory !== "function") throw new Error("client bundle is not executable");
-  stage = "factory";
-  var exp = factory(runtimeRequire);
-  stage = "contribute";
-  var setup = exp && (exp.default || exp);
-  if (typeof setup !== "function") throw new Error("client bundle exports no contribute function");
-  var dispose = setup(client);
-  if (CHUNK !== null) {
-    // The chunk as remote.ts evaluates it: shared modules from the bundle, the rest from the host.
-    stage = "chunk";
-    var chunk = { exports: {} };
-    new Function("require", "module", "exports", CHUNK)(function (id) {
-      return id.indexOf("bc-shared:") === 0 ? makeStub(id) : runtimeRequire(id);
-    }, chunk, chunk.exports);
-    var names = ["TasksBoardScreen", "TasksSidebarEntry", "TasksSettingsPanel", "BetterPaseoSettingsPage", "startTasksData", "prefetchBoardFromCommand", "releaseBoardPrefetch"];
-    for (var n = 0; n < names.length; n++) {
-      if (typeof chunk.exports[names[n]] !== "function") problems.push("Tasks chunk exports no " + names[n]);
-    }
-    stage = "chunk start";
-    var stopData = chunk.exports.startTasksData(client);
-    if (typeof stopData === "function") stopData();
-  }
-  stage = "dispose";
-  if (typeof dispose === "function") dispose();
-} catch (e) {
-  problems.push(stage + " threw " + (e && e.name) + ": " + (e && e.message));
-}
-print("registered " + counts.transformers + " transformers, " + counts.renderers + " renderers, " + counts.settings + " settings screens (" + SHAPE + " host)");
-for (var i = 0; i < problems.length; i++) print("PROBLEM " + problems[i]);
-`;
-// Against a stock host, a host with the sticky header hook (bc/sticky), and a
-// host without the old \`client/react-native\` entry: feature detection must
-// work every way.
-for (const shape of ["stock", "sticky", "no-legacy"]) {
-  const harnessPath = path.join(dir, `harness-${shape}.js`);
-  writeFileSync(
-    harnessPath,
-    `var SOURCE = ${JSON.stringify(bundle)};\nvar SHAPE = ${JSON.stringify(shape)};\nvar CHUNK = ${JSON.stringify(installBuild ? installBuild.chunk : null)};\nvar REACT_KEYS = ${JSON.stringify(reactKeys)};\n${harness}`,
-  );
-  const ran = spawnSync(hermes, [harnessPath], { encoding: "utf8" });
-  const output = `${ran.stdout ?? ""}${ran.stderr ?? ""}`.trim();
-  const problems = output.split("\n").filter((line) => line.startsWith("PROBLEM "));
-  if (ran.status !== 0 || problems.length > 0) {
-    console.error(`check:hermes: FAIL (${shape} host) — the bundle compiles but does not load in the Hermes VM`);
-    for (const line of output.split("\n")) console.error(`  ${line}`);
-    console.error(`  bundle kept at ${bundlePath}`);
-    process.exit(1);
-  }
-  console.log(`check:hermes: run OK (${output.split("\n").find((line) => line.startsWith("registered")) ?? output})`);
-}
 if (!keep) rmSync(dir, { recursive: true, force: true });

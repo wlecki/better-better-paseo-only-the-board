@@ -103,7 +103,7 @@ describe.skipIf(!paseoBin())("lanes on a private daemon, from stored records", (
       seed(`unread-${index}`, index % 2 ? late : early, { requiresAttention: true, attentionReason: "finished", createdAt: at, updatedAt: at, lastUserMessageAt: at, attentionTimestamp: at });
     }
     await daemon.start();
-    connection = await connect(daemon.host, "better-paseo-integration", { reconnect: true });
+    connection = await connect(daemon.host, "only-the-board-integration", { reconnect: true });
     board = await mountBoard(connection.api);
     await board.loadAllDone();
   }, 600_000);

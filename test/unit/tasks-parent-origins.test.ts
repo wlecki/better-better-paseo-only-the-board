@@ -219,7 +219,7 @@ describe("parent origins", () => {
       fake.upsertAgent(child("other", "parent", { updatedAt: at(6) }));
       await expect(watch.archived(paseo, "parent", at(5))).rejects.toThrow("daemon went away");
       // The detach is seen, but the parent cannot be read: nothing inferred, and the log says why.
-      expect(errors).toHaveBeenCalledWith("[better-paseo] parent origins: daemon went away");
+      expect(errors).toHaveBeenCalledWith("[only-the-board] parent origins: daemon went away");
       expect((await watch.read(paseo)).origins).toEqual([]);
     } finally {
       errors.mockRestore();

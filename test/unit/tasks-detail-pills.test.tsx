@@ -12,7 +12,6 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
   const rn = await import("./helpers/rn-mock");
   return { Icon: () => null, ScrollView: rn.ScrollView, copyText: vi.fn(), useToast: () => ({ show() {}, error() {} }) };
 });
-vi.mock("../../client/components/markdown/markdown-view", () => ({ MarkdownView: () => null }));
 
 import { TaskDetailCards } from "../../client/tasks/cards/detail-cards";
 import { Chip, detailColors } from "../../client/tasks/cards/detail-charts";

@@ -43,7 +43,8 @@ function register(lastUsage: () => unknown) {
       const outcome = extra.error ? { kind, error: { message: extra.error } } : { kind };
       return ended!({ agent: { id: agentId, provider: extra.provider ?? "claude" }, turnId, outcome, timeline: extra.timeline ?? [] }, { paseo });
     },
-    read: (input: unknown) => handlers.get("turns.usage")!(input, { paseo }) as Promise<{ turns: unknown[] }>,
+    ledger,
+    rpcNames: [...handlers.keys()],
     last: (agentIds: string[]) => handlers.get("turns.last")!({ agentIds }, { paseo }) as Promise<{ turns: unknown[] }>,
   };
 }
@@ -55,12 +56,58 @@ describe("turn usage ledger", () => {
     await server.end("foreground-turn-1", "completed", 1000);
     usage = { inputTokens: 30, outputTokens: 5 };
     await server.end("foreground-turn-2", "completed", 2000);
-    expect((await server.read({ agentId: "agent-a" })).turns).toEqual([
+    expect(await server.ledger.read("agent-a")).toEqual([
       { turnId: "foreground-turn-1", endedAt: 1000, usage: { inputTokens: 10, outputTokens: 2 } },
       { turnId: "foreground-turn-2", endedAt: 2000, usage: { inputTokens: 30, outputTokens: 5 } },
     ]);
     expect(await createTurnUsageLedger(dir).read("agent-a")).toHaveLength(2);
-    expect((await server.read({ agentId: "agent-a", since: 1500 })).turns).toHaveLength(1);
+  });
+
+  it("registers only the board query and reads usage only on completion", async () => {
+    const server = register(() => undefined);
+    expect(server.rpcNames).toEqual(["turns.last"]);
+    server.start("t1", 1000);
+    expect(server.refresh).not.toHaveBeenCalled();
+    server.refresh.mockResolvedValueOnce({ agent: {
+      model: "example", thinkingOptionId: "high", effectiveThinkingOptionId: "high",
+      lastUsage: { inputTokens: 10, outputTokens: 5, totalCostUsd: 0.1 },
+    } });
+    await server.end("t1", "completed", 2000, "agent-a", { provider: "codex" });
+    expect(server.refresh).toHaveBeenCalledOnce();
+    expect(server.refetch).not.toHaveBeenCalled();
+    expect(JSON.parse(await readFile(join(dir, "agent-a.json"), "utf8"))).toEqual([
+      { turnId: "t1", startedAt: 1000, endedAt: 2000, usage: { inputTokens: 10, outputTokens: 5, totalCostUsd: 0.1 } },
+    ]);
+  });
+
+  it("reads older ledgers and drops model snapshots on the next write", async () => {
+    const path = join(dir, "agent-a.json");
+    const tokens = { inputTokens: 10, cachedInputTokens: 0, outputTokens: 2 };
+    const turn = { turnId: "t1", startedAt: 500, endedAt: 800, usage: { ...tokens, totalCostUsd: 0.2 } };
+    await writeFile(path, JSON.stringify([{ ...turn, model: "example", thinkingOptionId: "high" }]));
+    const server = register(() => undefined);
+    expect((await server.last(["agent-a"])).turns).toEqual([
+      { agentId: "agent-a", startedAt: 500, endedAt: 800, tokens, totalCostUsd: 0.2 },
+    ]);
+    await server.end("t2", "failed", 900, "agent-a", { error: "Disconnected" });
+    expect(JSON.parse(await readFile(path, "utf8"))).toEqual([
+      turn, { turnId: "t2", endedAt: 900, error: "Disconnected" },
+    ]);
+    expect((await server.last(["agent-a"])).turns).toEqual([
+      { agentId: "agent-a", endedAt: 900, error: "Disconnected", totalCostUsd: 0.2 },
+    ]);
+  });
+
+  it("keeps fresh token counts when only the context changes across a restart", async () => {
+    const tokens = { inputTokens: 12, outputTokens: 4 };
+    const first = register(() => ({ ...tokens, contextWindowUsedTokens: 20 }));
+    await first.end("t1", "completed", 1000);
+    const next = register(() => ({ ...tokens, contextWindowUsedTokens: 40 }));
+    await next.end("t2", "completed", 2000);
+    expect((await next.last(["agent-a"])).turns).toEqual([{ agentId: "agent-a", endedAt: 2000, tokens }]);
+    expect((await next.ledger.read("agent-a"))[0]?.usage).toEqual(tokens);
+    await next.end("t3", "completed", 3000);
+    expect((await next.last(["agent-a"])).turns).toEqual([{ agentId: "agent-a", endedAt: 3000 }]);
   });
 
   it("retains ends and skips figures for failed, canceled, unnamed, stale and unreported turns", async () => {
@@ -69,11 +116,12 @@ describe("turn usage ledger", () => {
     await server.end("t1", "failed");
     await server.end("t2", "canceled");
     await server.end(null);
+    expect(server.refresh).not.toHaveBeenCalled();
     await server.end("t3");
     await server.end("t4");
     usage = undefined;
     await server.end("t5");
-    expect((await server.read({ agentId: "agent-a" })).turns).toEqual([
+    expect(await server.ledger.read("agent-a")).toEqual([
       { turnId: "t1", endedAt: 1000 },
       { turnId: "t2", endedAt: 1000 },
       { turnId: "t3", endedAt: 1000, usage: { outputTokens: 2 } },
@@ -86,9 +134,9 @@ describe("turn usage ledger", () => {
     const server = register(() => ({ outputTokens: 1 }));
     server.refresh.mockRejectedValueOnce(new Error("disconnected"));
     await expect(server.end("t1")).resolves.toBeUndefined();
-    expect((await server.read({ agentId: "../agent-a" })).turns).toEqual([]);
+    expect(await server.ledger.read("../agent-a")).toEqual([]);
     await writeFile(join(dir, "agent-b.json"), "{not json");
-    expect((await server.read({ agentId: "agent-b" })).turns).toEqual([]);
+    expect(await server.ledger.read("agent-b")).toEqual([]);
   });
 
   it("preserves unreadable history when recording an end with no start or usage", async () => {
@@ -124,24 +172,24 @@ describe("turn timing ledger", () => {
     usage = { outputTokens: 5 };
     server.start("foreground-turn-3", 20000);
     await server.end("foreground-turn-3", "canceled", 21000);
-    expect((await server.read({ agentId: "agent-a" })).turns).toEqual([
+    expect(await server.ledger.read("agent-a")).toEqual([
       { turnId: "foreground-turn-1", startedAt: 1000, endedAt: 4000, usage: { outputTokens: 2 } },
       { turnId: "autonomous-turn-2", startedAt: 9000, endedAt: 15000 },
       { turnId: "foreground-turn-3", startedAt: 20000, endedAt: 21000 },
     ]);
     // The canceled turn's figure was never read, so a later turn's still counts.
     await server.end("foreground-turn-4", "completed", 30000);
-    expect((await server.read({ agentId: "agent-a" })).turns.at(-1)).toEqual(
+    expect((await server.ledger.read("agent-a")).at(-1)).toEqual(
       { turnId: "foreground-turn-4", endedAt: 30000, usage: { outputTokens: 5 } });
   });
 
   it("keeps the timing when the usage read fails", async () => {
     const server = register(() => ({ outputTokens: 1 }));
     server.refresh.mockRejectedValueOnce(new Error("disconnected"));
-    server.refresh.mockRejectedValueOnce(new Error("disconnected"));
     server.start("t1", 500);
+    expect(server.refresh).not.toHaveBeenCalled();
     await server.end("t1", "completed", 800);
-    expect((await server.read({ agentId: "agent-a" })).turns).toEqual([{ turnId: "t1", startedAt: 500, endedAt: 800 }]);
+    expect(await server.ledger.read("agent-a")).toEqual([{ turnId: "t1", startedAt: 500, endedAt: 800 }]);
   });
   it("answers each agent's latest turn, leaving out agents without one", async () => {
     const server = register(() => undefined);
@@ -269,7 +317,7 @@ describe("turn errors", () => {
     server.start("turn-2", 2000);
     await server.end("turn-2", "completed", 2500, "agent-a", { timeline: [reply(limit)] });
     await server.end("turn-b", "failed", 3000, "agent-b", { provider: "codex", error: "You've hit your usage limit." });
-    expect((await server.read({ agentId: "agent-a" })).turns.at(-1)).toEqual({ turnId: "turn-2", startedAt: 2000, endedAt: 2500, error: limit });
+    expect((await server.ledger.read("agent-a")).at(-1)).toEqual({ turnId: "turn-2", startedAt: 2000, endedAt: 2500, error: limit });
     expect((await server.last(["agent-a", "agent-b"])).turns).toEqual([
       { agentId: "agent-a", startedAt: 2000, endedAt: 2500, error: limit },
       { agentId: "agent-b", endedAt: 3000, error: "You've hit your usage limit." },
@@ -320,53 +368,5 @@ describe("turn errors", () => {
     expect(server.refetch).not.toHaveBeenCalled();
     expect((await server.last(["agent-a"])).turns).toEqual([{ agentId: "agent-a", startedAt: 900, endedAt: 1000, totalCostUsd: 0.02, error: limit }]);
     expect(server.refetch).toHaveBeenCalledOnce();
-  });
-});
-
-describe("per-turn model and thinking snapshots", () => {
-  it("captures the model and thinking level at turn start and does not overwrite them when switched later", async () => {
-    const ledger = createTurnUsageLedger(dir);
-    let ended: TurnEnded | null = null;
-    let started: TurnStarted | null = null;
-    const handlers = new Map<string, (input: unknown, context: unknown) => Promise<unknown>>();
-    const server = {
-      on(name: string, handler: TurnEnded & TurnStarted) {
-        if (name === "agent.turn_ended") ended = handler;
-        if (name === "agent.turn_started") started = handler;
-        return () => {};
-      },
-      handle(contract: { name: string }, handler: (input: unknown, context: unknown) => Promise<unknown>) { handlers.set(contract.name, handler); },
-    } as unknown as PluginServerContext;
-    let clock = 1000;
-    registerTurnUsageServer(server, ledger, () => clock, { read: async () => [] });
-    const state = { model: "claude-opus-5-5", thinkingOptionId: "high", effectiveThinkingOptionId: "high", lastUsage: { outputTokens: 10 } };
-    const paseo = {
-      agents: {
-        ref: () => ({
-          refresh: async () => ({ agent: { provider: "claude", status: "idle", ...state } }),
-          timeline: { refetch: async () => ({ entries: [], error: null }) },
-        }),
-      },
-    };
-
-    started!({ agent: { id: "agent-a" }, turnId: "t1" }, { paseo });
-    // Let start snapshot settle before the user switches the composer mid-turn.
-    await Promise.resolve();
-    await Promise.resolve();
-    state.model = "claude-fable-5-2";
-    state.thinkingOptionId = "medium";
-    state.effectiveThinkingOptionId = "medium";
-    clock = 4000;
-    await ended!({ agent: { id: "agent-a", provider: "claude" }, turnId: "t1", outcome: { kind: "completed" }, timeline: [] }, { paseo });
-
-    const read = await handlers.get("turns.usage")!({ agentId: "agent-a" }, { paseo }) as { turns: unknown[] };
-    expect(read.turns).toEqual([{
-      turnId: "t1",
-      startedAt: 1000,
-      endedAt: 4000,
-      usage: { outputTokens: 10 },
-      model: "claude-opus-5-5",
-      thinkingOptionId: "high",
-    }]);
   });
 });

@@ -31,7 +31,6 @@ import {
   resolveTypography,
   type TypographyPreferences,
 } from "../../client/ui/tokens/typography";
-import { describeMonoSource } from "../../client/settings-mono-source";
 
 await import("./helpers/quiet-renderer");
 const TestRenderer = (await import("react-test-renderer")).default;
@@ -76,17 +75,17 @@ afterEach(() => {
 });
 
 it("subscribes only when appearance can supply a missing size or the web mono stack", async () => {
-  const { useThemeTokens } = await import("../../client/components/theme-tokens");
-  const { DEFAULT_PREFERENCES } = await import("../../client/preferences");
+  const { needsHostAppearance } = await import("../../client/ui/tokens/typography");
   const add = vi.fn();
   vi.stubGlobal("addEventListener", add);
   vi.stubGlobal("removeEventListener", vi.fn());
   function Row({ platform, code }: { platform: "ios" | "android" | "web"; code?: number }) {
-    useThemeTokens({ colors: {
+    const theme = { colors: {
       surface0: "#ffffff", surface1: "#f6f6f7", surface2: "#ececee", border: "#e2e2e6",
       foreground: "#1b1b1f", foregroundMuted: "#6b6b75", accent: "#3b6fe0", accentForeground: "#ffffff",
       statusSuccess: "#1f8a5b", statusWarning: "#a36a00", statusDanger: "#d23c3c",
-    }, fontSize: { base: 14, content: 16, code } } as never, DEFAULT_PREFERENCES, platform);
+    }, fontSize: { base: 14, content: 16, code } } as never;
+    useHostAppearance(needsHostAppearance(theme, platform), theme);
     return null;
   }
   try {
@@ -194,7 +193,6 @@ describe("resolveTypography with Paseo's appearance (plan D10)", () => {
     expect(result.mono.family).toBe(`"Courier New", ${DEFAULT_WEB_MONO_STACK}`);
     expect(result.mono).toMatchObject({ size: 16, lineHeight: 24 });
     expect(result.mono.source).toEqual({ kind: "paseo-appearance", family: "Courier New", size: 16 });
-    expect(describeMonoSource(result.mono.source, "web")).toBe("Following Paseo appearance: Courier New, 16 px");
   });
 
   it("is bypassed once the host shares typography (H1)", () => {
@@ -235,14 +233,8 @@ describe("resolveTypography with Paseo's appearance (plan D10)", () => {
     const result = resolveTypography({ colors: {} }, follow, "web", { codeFontSize: 12 });
     expect(result.mono.family).toBe(DEFAULT_WEB_MONO_STACK);
     expect(result.mono.source.kind).toBe("paseo-default");
-    expect(describeMonoSource(result.mono.source, "web")).toBe(
-      "Paseo default: SF Mono, Menlo, Monaco or Consolas, 12 px",
-    );
     const sizeOnly = resolveTypography({ colors: {} }, follow, "web", { codeFontSize: 14 });
     expect(sizeOnly.mono).toMatchObject({ family: DEFAULT_WEB_MONO_STACK, size: 14 });
-    expect(describeMonoSource(sizeOnly.mono.source, "web")).toBe(
-      "Following Paseo appearance: Paseo's default monospace, 14 px",
-    );
   });
 
   it("ranks below the plugin's own choices: Custom and a custom size", () => {
