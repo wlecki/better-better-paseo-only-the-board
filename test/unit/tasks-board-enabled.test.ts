@@ -73,7 +73,6 @@ import {
   tasksSettingsOpener,
 } from "../../client/tasks/board/enabled";
 import contribute from "../../index.client";
-import { DEFAULT_SIDEBAR_OVERVIEW } from "../../client/tasks/device-preferences";
 import { resetTasksLanguage, resolveTasksLanguage } from "../../client/tasks/i18n";
 import { resetHostLanguageForTests } from "../../client/i18n/host-language";
 import { contributeTasks } from "../../client/tasks/contribute";
@@ -162,8 +161,7 @@ describe("Tasks sidebar entry", () => {
     expect(tasksEnabled()).toBe(false);
   });
 
-  it("defaults to a plain shortcut with no task reads or subscriptions while the board is closed", async () => {
-    expect(DEFAULT_SIDEBAR_OVERVIEW).toBe(false);
+  it("falls back to a plain shortcut without task reads when Overview is unavailable", async () => {
     host.settings = { ...STOCK_SETTINGS };
     const openScreen = vi.fn();
     await mount(sidebar(openScreen));

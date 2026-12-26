@@ -8662,22 +8662,28 @@ describe("Tasks sidebar entry", () => {
     await deviceTasksStore().restore({ ...deviceBoardPreferences(DEFAULT_TASKS_SETTINGS.board), sidebarOverview: true });
   }
 
-  it.each(["ios", "android", "web"] as const)("shows a plain shortcut until overview is enabled on supported %s devices", async (platform) => {
+  it.each(["ios", "android", "web"] as const)("defaults to Overview on supported %s devices without saving a preference", (platform) => {
     sidebarSupport.enabled = true;
     const counts = vi.spyOn(data, "useTaskCounts");
     const tasks = vi.spyOn(data, "useTasks");
-    const row = entry(null, vi.fn(), platform !== "web", platform);
+    mountEntry(null, vi.fn(), platform !== "web", platform);
+    expect(hostsById("sidebar-overview")).toHaveLength(1);
+    expect(deviceTasksStore().snapshot().values?.sidebarOverview).toBeUndefined();
+    expect(tasks).toHaveBeenCalled();
+    expect(counts).not.toHaveBeenCalled();
+  });
+
+  it("keeps a saved Classic shortcut free of task subscriptions when counts are hidden", async () => {
+    sidebarSupport.enabled = true;
+    await deviceTasksStore().restore({ ...deviceBoardPreferences(DEFAULT_TASKS_SETTINGS.board), sidebarOverview: false });
+    const counts = vi.spyOn(data, "useTaskCounts");
+    const tasks = vi.spyOn(data, "useTasks");
+    const row = entry(null);
     expect(row.props.label).toBe("Tasks");
     expect(textOf(row)).toBe("");
     expect(hostsById("sidebar-overview")).toHaveLength(0);
-    expect(deviceTasksStore().snapshot().values?.sidebarOverview).toBeUndefined();
     expect(counts).not.toHaveBeenCalled();
     expect(tasks).not.toHaveBeenCalled();
-
-    await act(async () => deviceTasksStore().update({ sidebarOverview: true }));
-    expect(hostsById("sidebar-overview")).toHaveLength(1);
-    expect(tasks).toHaveBeenCalled();
-    expect(counts).not.toHaveBeenCalled();
   });
 
   it("selects and opens the exact provider subagent or same-id real task when multiple local cards share a child id", async () => {

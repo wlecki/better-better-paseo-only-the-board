@@ -236,13 +236,12 @@ describe("Tasks settings entry", () => {
 });
 
 describe("Board settings", () => {
-  it.each([false, true])("starts with a plain shortcut and no saved override (compact=%s)", (compact) => {
+  it.each([false, true])("starts with Overview and no saved override (compact=%s)", (compact) => {
     const api = makeSettings({ values: STOCK_SETTINGS });
     const r = panel(compact);
-    expect(radio(r, "Sidebar style", "Classic").props["aria-checked"]).toBe(true);
-    expect(radio(r, "Sidebar entry count", "Hidden").props["aria-checked"]).toBe(true);
-    expect(textOf(byTestID(r, "tasks-sidebar-preview")[0]!)).toBe("Tasks");
-    expect(byTestID(r, "sidebar-overview")).toHaveLength(0);
+    expect(radio(r, "Sidebar style", "Overview").props["aria-checked"]).toBe(true);
+    expect(byTestID(r, "tasks-sidebar-preview")).toHaveLength(0);
+    expect(byTestID(r, "sidebar-overview")).toHaveLength(1);
     const values = deviceTasksStore().snapshot().values;
     expect(values?.sidebarOverview).toBeUndefined();
     expect(values?.sidebarCount).toBeUndefined();
@@ -338,9 +337,7 @@ describe("Board settings", () => {
     resetHostLanguageForTests({ deviceLocales: () => ["zh"] });
     const api = makeSettings();
     const r = panel(true);
-    expect(radio(r, "侧边栏样式", "旧版计数").props["aria-checked"]).toBe(true);
-    await act(async () => radio(r, "侧边栏样式", "新版概览").props.onPress());
-    expect(byTestID(r, "sidebar-overview")).toHaveLength(1);
+    expect(radio(r, "侧边栏样式", "新版概览").props["aria-checked"]).toBe(true);
     await act(async () => radio(r, "侧边栏样式", "旧版计数").props.onPress());
     act(() => r.unmount());
     const next = panel(true);
@@ -354,11 +351,9 @@ describe("Board settings", () => {
     act(() => next.unmount());
   });
 
-  it("restores the saved count mode after switching from Classic to Overview and back", async () => {
+  it("defaults to the sidebar overview and restores the old count mode when switching to Classic", async () => {
     const api = makeSettings({ values: { ...DEFAULT_TASKS_SETTINGS, sidebar: { count: "input-only" } } });
     const r = panel(false);
-    expect(radio(r, "Sidebar style", "Classic").props["aria-checked"]).toBe(true);
-    await act(async () => radio(r, "Sidebar style", "Overview").props.onPress());
     expect(radio(r, "Sidebar style", "Overview").props["aria-checked"]).toBe(true);
     expect(byTestID(r, "sidebar-overview")).toHaveLength(1);
     expect(byTestID(r, "sidebar-overview-archived")).toHaveLength(0);
@@ -372,9 +367,10 @@ describe("Board settings", () => {
     expect(byTestID(r, "tasks-sidebar-preview-running")).toHaveLength(0);
   });
 
-  it.each([ ["all", 3], ["input-only", 1], ["none", 0] ] as const)("shows sidebar count preview for %s", (count, expected) => {
+  it.each([ ["all", 3], ["input-only", 1], ["none", 0] ] as const)("shows sidebar count preview for %s", async (count, expected) => {
     makeSettings({ values: { ...DEFAULT_TASKS_SETTINGS, sidebar: { count } } });
     const r = panel(false);
+    await act(async () => radio(r, "Sidebar style", "Classic").props.onPress());
     const preview = byTestID(r, "tasks-sidebar-preview")[0]!;
     expect(textOf(preview)).toContain("Tasks");
     expect(preview.findAll((node) => typeof node.type === "string" && node.props.testID?.startsWith("tasks-sidebar-preview-"))).toHaveLength(expected);
@@ -384,6 +380,7 @@ describe("Board settings", () => {
   it("defaults sidebar count to hidden on compact native, saves local overrides, and clears override on restoreDefaults (#94)", async () => {
     const api = makeSettings({ values: { ...DEFAULT_TASKS_SETTINGS, sidebar: { count: "all" } } });
     const r = panel(true);
+    await act(async () => radio(r, "Sidebar style", "Classic").props.onPress());
     const preview = byTestID(r, "tasks-sidebar-preview")[0]!;
     expect(preview.findAll((node) => typeof node.type === "string" && node.props.testID?.startsWith("tasks-sidebar-preview-"))).toHaveLength(0);
     await act(async () => byLabel(r, "Waiting · Running · Review").props.onPress());
@@ -396,8 +393,9 @@ describe("Board settings", () => {
     await act(async () => button(r, "Reset · Restore the Tasks defaults").props.onPress());
     await act(async () => button(r, "Confirm · Restore the Tasks defaults").props.onPress());
     expect(deviceTasksStore().snapshot().values?.sidebarCount).toBeNull();
-    expect(byTestID(r, "sidebar-overview")).toHaveLength(0);
-    expect(deviceTasksStore().snapshot().values?.sidebarOverview).toBe(false);
+    expect(byTestID(r, "sidebar-overview")).toHaveLength(1);
+    expect(deviceTasksStore().snapshot().values?.sidebarOverview).toBe(true);
+    await act(async () => radio(r, "Sidebar style", "Classic").props.onPress());
     const resetPreview = byTestID(r, "tasks-sidebar-preview")[0]!;
     expect(resetPreview.findAll((node) => typeof node.type === "string" && node.props.testID?.startsWith("tasks-sidebar-preview-"))).toHaveLength(0);
   });
@@ -410,9 +408,10 @@ describe("Board settings", () => {
     expect(api.save).toHaveBeenCalledWith(expect.objectContaining({ enabled: true, sidebar: { count: "none" } }), expect.any(String));
     expect(deviceTasksStore().snapshot().values?.sidebarCount).toBeNull();
   });
-  it("opens the hidden-task example from the sidebar preview", () => {
+  it("opens the hidden-task example from the sidebar preview", async () => {
     makeSettings({ values: { ...DEFAULT_TASKS_SETTINGS, sidebar: { count: "all" } } });
     const r = panel(false);
+    await act(async () => radio(r, "Sidebar style", "Classic").props.onPress());
     const button = byTestID(r, "hidden-tasks-count")[0]!;
     expect(button.props.accessibilityLabel).toBe("1 hidden task");
     act(() => button.props.onPress());
@@ -427,7 +426,7 @@ describe("Board settings", () => {
     expect(r.root.findAll((node) => node.props.testID === "hidden-tasks-clear-filters")).toHaveLength(0);
   });
 
-  it("shows only the hidden count in the web hover hint", () => {
+  it("shows only the hidden count in the web hover hint", async () => {
     makeSettings({ values: { ...DEFAULT_TASKS_SETTINGS, sidebar: { count: "all" } } });
     const setAttribute = vi.fn();
     (globalThis as { __rnMockOS?: string }).__rnMockOS = "web";
@@ -438,6 +437,7 @@ describe("Board settings", () => {
           createNodeMock: (element) => (element.props as { testID?: string }).testID === "hidden-tasks-count" ? { setAttribute } : null,
         });
       });
+      await act(async () => radio(r, "Sidebar style", "Classic").props.onPress());
       expect(setAttribute).toHaveBeenCalledWith("title", "1 hidden task");
     } finally {
       act(() => r?.unmount());

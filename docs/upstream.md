@@ -1,13 +1,15 @@
 # Reviewing Better Paseo updates
 
-Last reviewed upstream commit is [fbf7c68](https://github.com/RoundRedDot/better-paseo/commit/fbf7c68e3c4674f3e4847b6f407f776bfa3c3216).
+Reviewed through [0d638459](https://github.com/RoundRedDot/better-paseo/commit/0d638459d997c78cf0ad2430bd7ef902165f1e53).
+
+On 2026-12-26 we reviewed [nine commits](https://github.com/RoundRedDot/better-paseo/compare/fbf7c68...0d638459). We took [the phone button outline fix](https://github.com/RoundRedDot/better-paseo/commit/71ec7d30989fe0370de0de9522e15857c73a69cf) and its tests. We skipped changes to embedded conversations, chat history, Markdown, favicons and upstream release docs.
 
 Fetch the latest changes from [RoundRedDot/better-paseo](https://github.com/RoundRedDot/better-paseo). Add it as the `upstream` remote once per checkout.
 
 ```sh
 git fetch upstream main
-git log --reverse --oneline fbf7c68..upstream/main
-git diff --stat fbf7c68..upstream/main
+git log --reverse --oneline 0d638459..upstream/main
+git diff --stat 0d638459..upstream/main
 ```
 
 Check the full list. Changes to turn timing, host settings or the build can affect cards even when no board file changed. Take fixes that improve the board. For mixed commits, port just the board changes with their tests. Record the last commit you reviewed here, including when you skip a release.
@@ -16,7 +18,7 @@ Run `npm ci --ignore-scripts`, `npm run typecheck`, `npm test`, `npm run check:h
 
 ## Performance checks
 
-Keep the plain sidebar shortcut free of task subscriptions. Check that opting into counts or the overview still works. Verify that opening a card loads its details and opens the right agent in Paseo.
+Check that Overview loads by default on supported devices and that a saved Classic choice survives a restart. Classic with hidden counts should leave no sidebar task subscriptions. Verify that opening a card loads its details and opens the right agent in Paseo.
 
 The listing compares the minified main bundle on Git installs against 1,416,667 bytes at fbf7c68. The separate board bundle was 1,074,600 bytes. Measure both before the install wrapper and compression.
 

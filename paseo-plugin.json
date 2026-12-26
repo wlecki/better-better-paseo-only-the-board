@@ -1,7 +1,7 @@
 {
   "id": "better-better-paseo-only-the-board",
-  "name": "better better paseo (only the board)",
-  "description": "Track Paseo agents across projects, answer questions and review permission requests from one board.",
+  "name": "Better Better Paseo",
+  "description": "A board-only fork of Better Paseo for tracking agents across projects with less code to load on reconnect.",
   "icon": "assets/icon.png",
   "media": [
     "assets/listing-cover.png",

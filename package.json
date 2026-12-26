@@ -1,8 +1,8 @@
 {
   "name": "better-better-paseo-only-the-board",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
-  "description": "Track Paseo agents across projects, answer questions and review permission requests from one board.",
+  "description": "A board-only fork of Better Paseo for tracking agents across projects with less code to load on reconnect.",
   "license": "MIT",
   "packageManager": "npm@11.16.0",
   "scripts": {

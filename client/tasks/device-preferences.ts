@@ -118,7 +118,7 @@ export function defaultDeviceSidebarCount(shared: TasksSettings["sidebar"]["coun
   return compact && platform !== "web" ? "none" : shared;
 }
 
-export const DEFAULT_SIDEBAR_OVERVIEW = false;
+export const DEFAULT_SIDEBAR_OVERVIEW = true;
 
 /** One device-wide record, shared by this client's boards and settings pages, never by its daemon. */
 export function useDeviceTasksPreferences(settings: TasksSettings | null, options?: { compact?: boolean; platform?: string }) {

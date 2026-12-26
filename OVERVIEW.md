@@ -1,15 +1,17 @@
-# better better paseo (only the board)
+# Better Better Paseo
 
-Open **Tasks** in the sidebar or choose **Open Tasks** in Command Center. Each card shows an agent and its status. Search and filter across projects, answer questions, review permission requests or stop a run. Open a card’s chat to continue in Paseo.
+This fork of [Better Paseo](https://github.com/RoundRedDot/better-paseo) keeps only the task board. Open **Tasks** in the sidebar or choose **Open Tasks** in Command Center. Each card shows an agent and its status.
 
-The board shows prompts and replies as plain text. It leaves chat, the composer and file previews to Paseo. It also skips automatic title generation and update checks.
+Search across projects, answer questions, review permission requests, rename tasks or stop a run. Prompts and replies appear as plain text. Open the agent in Paseo to continue the conversation. The plugin leaves chat, the composer and file previews to Paseo.
 
 ## Settings
 
-Live sidebar counts and the overview are off by default. Turn either on in **Board settings** to follow tasks while the board is closed.
+If you use Better Paseo, turn off its Tasks board to avoid duplicate shortcuts. This fork keeps its own settings and read marks.
 
-If you use Better Paseo, turn off its Tasks board first to avoid duplicate shortcuts. This fork keeps its own settings and read marks.
+The sidebar defaults to **Overview** on supported devices. It keeps task history up to date while the board is closed. For a shortcut without live updates, choose **Classic** and set **Sidebar entry count** to **Hidden** in **Board settings**.
 
-## Data
+## Data and actions
 
-The board reads agent status, workspace details and conversation history from Paseo. It can read local session records for usage and subagent details. It saves task state on the host and layout preferences on each device.
+The board reads agent status, workspace details and conversation history from Paseo. It can read local session records and start a provider’s local service to show usage and subagent details. Some actions use the Paseo CLI. Restoring an archived task can also restore its workspace.
+
+The plugin saves task state on the host and layout preferences on each device. It syncs host colors and icons across devices through your Paseo hosts.
